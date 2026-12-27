@@ -57,8 +57,8 @@ verdict() {
     journalctl --sync
     journalctl -u sapa -o cat -q ${since:+--after-cursor="$since"} | grep -aE 'refused to check budi|budi not recognised' | tail -1
 }
-yes() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"not recognised"* ]] || fail "$what should get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: checked"; }
-no() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"refused"* ]] || fail "$what must not get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: refused"; }
+yes() { local what=$1 v; shift; v=$(verdict "$@") || true; [[ $v == *"not recognised"* ]] || fail "$what should get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: checked"; }
+no() { local what=$1 v; shift; v=$(verdict "$@") || true; [[ $v == *"refused"* ]] || fail "$what must not get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: refused"; }
 
 no "SSH without anyone at the laptop" over_ssh "$asks"
 no "SSH through the user's service manager" over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager"
