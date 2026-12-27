@@ -19,6 +19,7 @@ FROM base AS sessions
 RUN if command -v apt-get >/dev/null; then \
         apt-get install -y -qq --no-install-recommends systemd-sysv libpam-systemd dbus-user-session openssh-server openssh-client kbd; \
     else \
-        dnf install -yq --setopt=install_weak_deps=False systemd-pam dbus-broker openssh-server openssh-clients kbd; \
+        dnf install -yq --setopt=install_weak_deps=False systemd-pam dbus-broker openssh-server openssh-clients kbd && \
+        systemctl unmask systemd-logind.service; \
     fi >/dev/null
 CMD ["/sbin/init"]
