@@ -8,21 +8,11 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 
-install -Dm755 "$bin/sapa" "$root/usr/bin/sapa"
-install -Dm755 app/sapa-setup "$root/usr/bin/sapa-setup"
-install -Dm644 "$bin/libpam_sapa.so" "$root/usr/lib/x86_64-linux-gnu/security/pam_sapa.so"
-install -Dm644 models/yunet.onnx "$root/usr/share/sapa/models/yunet.onnx"
-install -Dm644 models/sface.onnx "$root/usr/share/sapa/models/sface.onnx"
+scripts/tree.sh "$root" /usr/lib/x86_64-linux-gnu/security
+chmod 644 "$root/usr/lib/x86_64-linux-gnu/security/pam_sapa.so"
 install -Dm644 packaging/pam-config "$root/usr/share/pam-configs/sapa"
 install -Dm644 packaging/pam-config-password "$root/usr/share/pam-configs/sapa-password"
-install -Dm644 packaging/sapa.socket "$root/usr/lib/systemd/system/sapa.socket"
-install -Dm644 packaging/sapa.service "$root/usr/lib/systemd/system/sapa.service"
-install -Dm644 packaging/dev.azvya.Sapa.desktop "$root/usr/share/applications/dev.azvya.Sapa.desktop"
-install -Dm644 packaging/dev.azvya.Sapa.svg "$root/usr/share/icons/hicolor/scalable/apps/dev.azvya.Sapa.svg"
-install -Dm644 packaging/dev.azvya.sapa.policy "$root/usr/share/polkit-1/actions/dev.azvya.sapa.policy"
 install -Dm644 packaging/copyright "$root/usr/share/doc/sapa/copyright"
-install -d -m755 "$root/etc/sapa"
-install -d -m700 "$root/var/lib/sapa"
 mkdir -p "$root/DEBIAN"
 for f in postinst prerm postrm; do install -m755 "packaging/$f" "$root/DEBIAN/$f"; done
 

@@ -63,8 +63,7 @@ pub fn is_admin(uid: u32) -> bool {
         return false;
     }
     groups.truncate(n.max(0) as usize);
-    let admins: &[&CStr] = if crate::pam::uses_authselect() { &[c"wheel"] } else { &[c"sudo", c"admin"] };
-    admins.iter().any(|g| {
+    crate::pam::admin_groups().iter().any(|g| {
         // SAFETY: valid C string; the result is read before any other group call.
         let gid = unsafe { libc::getgrnam(g.as_ptr()).as_ref().map(|g| g.gr_gid) };
         gid.is_some_and(|gid| groups.contains(&gid))

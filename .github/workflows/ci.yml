@@ -32,7 +32,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev shellcheck
       - run: scripts/fetch-models.sh
       - run: cargo fmt --check
-      - run: shellcheck scripts/*.sh packaging/postinst packaging/prerm packaging/postrm
+      - run: shellcheck scripts/*.sh packaging/postinst packaging/prerm packaging/postrm && shellcheck -s bash packaging/sapa.install
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
@@ -59,6 +59,8 @@ jobs:
       - run: cargo build --locked --release
       - run: scripts/build-deb.sh
       - run: scripts/build-rpm.sh
+      # makepkg exists only on Arch Linux. Pinned and without network, like the rest of the build.
+      - run: docker run --rm --network none -v "$PWD:/src" -w /src archlinux@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36 scripts/build-arch.sh
       - id: packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -73,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10"]
+        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10", "archlinux:base-devel"]
         part: [auth, origin, settings, profile, timeout, keyring, removal]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10"]
+        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10", "archlinux:base-devel"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,13 +179,15 @@ jobs:
       - run: |
           test -f "dist/sapa_${GITHUB_REF_NAME#v}_amd64.deb"
           test -f "dist/sapa-${GITHUB_REF_NAME#v}-1.x86_64.rpm"
-          (cd dist && sha256sum ./*.deb ./*.rpm > SHA256SUMS)
+          test -f "dist/sapa-${GITHUB_REF_NAME#v}-1-x86_64.pkg.tar.zst"
+          (cd dist && sha256sum ./*.deb ./*.rpm ./*.pkg.tar.zst > SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.deb
             dist/*.rpm
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/SHA256SUMS --verify-tag --title "Sapa ${GITHUB_REF_NAME#v}" --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
+            dist/*.pkg.tar.zst
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS --verify-tag --title "Sapa ${GITHUB_REF_NAME#v}" --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
