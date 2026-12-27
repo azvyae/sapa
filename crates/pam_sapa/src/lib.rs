@@ -16,9 +16,11 @@ const SOCKET: &str = "/run/sapa/sapa.sock";
 const PAM_SUCCESS: c_int = 0;
 const PAM_IGNORE: c_int = 25;
 const PAM_SERVICE: c_int = 1;
+const PAM_TTY: c_int = 3;
 const PAM_RHOST: c_int = 4;
 const PAM_CONV: c_int = 5;
 const PAM_AUTHTOK: c_int = 6;
+const PAM_RUSER: c_int = 8;
 const PAM_TEXT_INFO: c_int = 4;
 const PAM_SILENT: c_int = 0x8000;
 const PAM_UPDATE_AUTHTOK: c_int = 0x2000;
@@ -63,15 +65,19 @@ const BY_FACE: &CStr = c"sapa_by_face";
 struct Pam(*mut Handle);
 
 impl Pam {
-    fn text(&self, item: c_int) -> Option<String> {
+    fn bytes(&self, item: c_int) -> Option<Vec<u8>> {
         let mut p: *const c_void = std::ptr::null();
         // SAFETY: libpam returns a pointer to a C string for these items, or null.
         unsafe {
             if pam_get_item(self.0, item, &mut p) != PAM_SUCCESS || p.is_null() {
                 return None;
             }
-            CStr::from_ptr(p as *const c_char).to_str().ok().map(String::from)
+            Some(CStr::from_ptr(p as *const c_char).to_bytes().to_vec())
         }
+    }
+
+    fn text(&self, item: c_int) -> Option<String> {
+        String::from_utf8(self.bytes(item)?).ok()
     }
 
     fn user(&self) -> Option<String> {
@@ -141,20 +147,76 @@ fn explain(reason: &str) -> Option<&'static str> {
         "no-face" => "No face in view",
         "no-light" => "The infrared light did not come on",
         "locked" => "Too many failed face checks, use your password once",
+        "remote" => "Your face counts only at this computer, and not during a remote login",
         "camera-busy" => "The infrared camera is in use",
         "camera-missing" => "The infrared camera is not available",
         _ => return None,
     })
 }
 
+fn uid_of(user: &str) -> Option<u32> {
+    let name = CString::new(user).ok()?;
+    let mut buf = vec![0 as c_char; 16384];
+    // SAFETY: zeroed passwd is a valid out-parameter; its strings live in `buf`.
+    unsafe {
+        let mut pw: libc::passwd = std::mem::zeroed();
+        let mut found = std::ptr::null_mut();
+        let r = libc::getpwnam_r(name.as_ptr(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut found);
+        (r == 0 && !found.is_null()).then_some(pw.pw_uid)
+    }
+}
+
+/// Who is at the other end of a socket.
+fn socket_peer(fd: c_int) -> Option<(u32, i32)> {
+    // SAFETY: ucred is plain data and `len` is its size.
+    unsafe {
+        let mut c: libc::ucred = std::mem::zeroed();
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let r = libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, &mut c as *mut _ as *mut c_void, &mut len);
+        (r == 0 && c.pid > 0).then_some((c.uid, c.pid))
+    }
+}
+
+/// The account and process that asked for this check; process 0 means this very one.
+///
+/// A face is checked without its owner doing anything, so the owner must also be
+/// the one asking. Otherwise one account could act with another person's face.
+fn origin(pam: &Pam, service: &str) -> Option<(u32, i32)> {
+    // SAFETY: always succeeds.
+    let real = unsafe { libc::getuid() };
+    match service {
+        // Newer polkit starts its helper as root for whoever connects; that socket is descriptor 0.
+        // The older helper is setuid, and there descriptor 0 belongs to the caller and proves nothing.
+        "polkit-1" if real == 0 => socket_peer(0),
+        "polkit-1" => Some((real, 0)),
+        "sudo" | "sudo-i" | "doas" => match pam.text(PAM_RUSER).filter(|u| !u.is_empty()) {
+            Some(caller) => Some((uid_of(&caller)?, 0)),
+            None => (real != 0).then_some((real, 0)),
+        },
+        // su checks the account being entered, never the one that asks.
+        "su" | "su-l" | "runuser" | "runuser-l" => None,
+        _ => Some((real, 0)),
+    }
+}
+
+/// Text consoles are named tty1, tty2 and so on. Serial lines and web terminals are not.
+fn console(tty: &str) -> bool {
+    let name = tty.strip_prefix("/dev/").unwrap_or(tty);
+    name.strip_prefix("tty").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn face(pam: &Pam, flags: c_int) -> Option<()> {
     let (user, service) = (pam.user()?, pam.text(PAM_SERVICE)?);
-    let rhost = pam.text(PAM_RHOST).unwrap_or_default();
-    if !field(&user) || !field(&service) || !matches!(rhost.as_str(), "" | "localhost" | "127.0.0.1" | "::1") {
+    let rhost = pam.bytes(PAM_RHOST).unwrap_or_default();
+    if !field(&user) || !field(&service) || !matches!(rhost.as_slice(), b"" | b"localhost" | b"127.0.0.1" | b"::1") {
         return None;
     }
+    if service == "login" && !console(&pam.text(PAM_TTY)?) {
+        return None;
+    }
+    let (uid, pid) = origin(pam, &service)?;
     let mut s = connect(9)?;
-    s.write_all(format!("AUTH\t{service}\t{user}\n").as_bytes()).ok()?;
+    s.write_all(format!("AUTH\t{service}\t{user}\t{uid}\t{pid}\n").as_bytes()).ok()?;
     for line in BufReader::new(s).lines() {
         let mut line = line.ok()?;
         match line.split_once(' ').unwrap_or((&line, "")) {
@@ -273,6 +335,14 @@ mod tests {
     fn rejects_fields_that_would_break_the_protocol() {
         assert!(field("gdm-password") && field("budi"));
         assert!(!field("") && !field("a\tb") && !field("a\nb"));
+    }
+
+    #[test]
+    fn only_real_consoles_count() {
+        assert!(console("tty1") && console("/dev/tty12"));
+        for t in ["", "tty", "ttyS0", "pts/3", "/dev/pts/0", "console", "tty1x"] {
+            assert!(!console(t), "{t}");
+        }
     }
 
     #[test]

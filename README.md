@@ -2,6 +2,8 @@
 
 Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb`, set up in an app.
 
+**[sapa.azvya.dev](https://sapa.azvya.dev)** · [Report your laptop](https://github.com/azvyae/sapa/issues/new?template=device.yml) · [Changelog](CHANGELOG.md)
+
 *Sapa* is Indonesian for "greet".
 
 ![The setup app: start page, learning a face, and settings](docs/app.png)
@@ -32,6 +34,8 @@ If its camera is made for Windows Hello and connected over USB, probably. See [s
 sapa report
 ```
 
+Then please [tell others how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml). Laptops that work join the list.
+
 ## Why another one?
 
 Howdy with linux-enable-ir-emitter often works at first and stops after a reboot. These are the causes, and what Sapa does about them:
@@ -39,7 +43,7 @@ Howdy with linux-enable-ir-emitter often works at first and stops after a reboot
 | Problem | What happens | Sapa |
 | --- | --- | --- |
 | Cameras forget the light setting | Many reset it when the camera closes, so setting it once at boot is not enough | Sets it for every scan, looks at the frames, and tries again if they stay dark |
-| Camera numbers move | `/dev/video2` can be another camera after a reboot. `/dev/v4l/by-id` gives the colour and infrared halves the same name | Recognises the camera by USB ID, interface and format. Never falls back to a different one |
+| Camera numbers move | `/dev/video2` can be another camera after a reboot. `/dev/v4l/by-id` gives the colour and infrared halves the same name | Recognises the camera by USB ID and by its place inside the laptop. Never switches to a different one |
 | App prompts are sandboxed | New polkit versions hide cameras from login modules, so app installs fail | The login module only asks a small system service, which owns the camera |
 | Guessing can break cameras | Trying random vendor commands [has erased camera firmware](https://github.com/EmixamPP/linux-enable-ir-emitter/issues/190) | Writes only [Microsoft's documented control](https://learn.microsoft.com/windows-hardware/drivers/stream/uvc-extensions-1-5), with values the camera lists itself |
 
@@ -57,7 +61,7 @@ flowchart LR
     H --> F
 ```
 
-The camera lights every other frame. Sapa looks for a face in the lit frames and compares them with the dark ones: a face on a phone or monitor does not reflect the infrared light and is refused.
+The camera lights every other frame. Sapa looks for a face in the lit frames and compares them with the dark ones, because a face on a phone or monitor does not reflect the infrared light.
 
 It runs as a system service, so it is ready before anyone logs in. No kernel module is needed and Secure Boot stays on.
 
@@ -65,11 +69,12 @@ It runs as a system service, so it is ready before anyone logs in. No kernel mod
 
 Face unlock is for convenience. Please read this before you rely on it:
 
-- **It is weaker than a good password.** Screens are refused, but a printed photo that reflects infrared, or a mask, has not been tested and may get through. Someone who looks very much like you may too.
-- **`sudo` with your face means any program you run can ask for `sudo` while you sit there.** Turn "Terminal" off in the app if that worries you.
-- **The stored password** is encrypted with your TPM chip and a key on the disk, and given only to login screens. But anyone who becomes administrator on your laptop can read it. If your disk is not encrypted, that includes someone who steals the laptop and boots it from a USB stick. Use disk encryption, or skip this step in the app and type the keyring password yourself.
-- After 5 wrong faces in a row, only the password works until you use it once.
-- Remote logins over SSH never use the camera, and neither does a laptop with a closed lid.
+- **It is weaker than a good password.** Sapa is built to refuse faces on screens, printed photos and masks have no special defence, and none of these have been tried for real yet. Someone who looks very much like you may get in too. A camera whose light does not blink cannot tell screens apart at all; the app says so.
+- **Any program you run can ask for administrator rights while you sit there,** and your face says yes. If that worries you, turn "Administrator rights" off in the app. Your own timers and user services count as such programs, and so does a program you start as another account from your terminal. So does anything that someone with SSH access to your account leaves in your service manager before they disconnect. Other accounts, SSH logins and system services never get a face check. While someone is logged in to your account remotely, or a program from such a login still runs, your face gives no administrator rights at all.
+- **The stored password** is encrypted with your TPM chip and a key on the disk. It is handed out only at the first login, to open the keyring. An administrator can read it, and so can a harmful program that already runs as you and waits for that login. If your disk is not encrypted, someone who steals the laptop and boots it from a USB stick can get it too. Use disk encryption, or skip this step in the app and type the keyring password yourself.
+- **A camera you plug in can be swapped for a fake one.** The built-in camera cannot, because Sapa accepts it only in its place inside the laptop.
+- After 5 wrong faces in a row, only the password works until you use it once. Restarting does not reset this.
+- With the lid closed, the built-in camera is not used.
 
 Matching uses the open YuNet and SFace models. At the default setting, about 1 in a million comparisons between different people passed, measured on 87 million pairs from the public LFW photos in one colour channel. Infrared pictures may behave differently.
 
@@ -77,13 +82,23 @@ Matching uses the open YuNet and SFace models. At the default setting, about 1 i
 
 ```sh
 sapa status          # what is set up
-sudo sapa scan       # find the camera and its light
+sudo sapa scan       # find the camera and its light (--external: also cameras you plugged in)
 sudo sapa add        # learn your face
 sudo sapa password   # let the keyring open too
 sudo sapa test       # try it
 sudo sapa on         # or: off
 journalctl -u sapa   # what happened
 ```
+
+## Check a download
+
+Every release from 1.0.0 on carries proof that GitHub built it from this repository:
+
+```sh
+gh attestation verify sapa_*_amd64.deb --repo azvyae/sapa
+```
+
+Found a security problem? Please [report it privately](https://github.com/azvyae/sapa/security/advisories/new).
 
 ## Remove
 
@@ -102,7 +117,7 @@ cargo build --release
 scripts/build-deb.sh
 ```
 
-Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/app.py` (the app), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
+Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/app.py` (the app), `bun test` in `site/` (the website), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
 
 ## Licence
 

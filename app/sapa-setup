@@ -12,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
+REPORT = "https://github.com/azvyae/sapa/issues/new?template=device.yml"
 HELPER = ["pkexec", "/usr/bin/sapa", "helper"]
 
 
@@ -144,7 +145,8 @@ class Window(Adw.ApplicationWindow):
         self.scan_log = text("", "dim-label", "caption")
         self.scan_next = button("Continue", self.after_scan, "suggested-action")
         self.scan_again = button("Search again", self.scan)
-        for w in (self.scan_preview, self.scan_title, self.scan_text, self.scan_log, self.scan_next, self.scan_again):
+        self.scan_lit = button("The red light was on", lambda: self.scan(self_lit=True))
+        for w in (self.scan_preview, self.scan_title, self.scan_text, self.scan_log, self.scan_next, self.scan_again, self.scan_lit):
             box.append(w)
         return page(box, "Camera", "camera")
 
@@ -197,18 +199,17 @@ class Window(Adw.ApplicationWindow):
         self.warning = Adw.Banner()
         box.append(self.warning)
 
-        main = Adw.PreferencesGroup()
+        self.main = main = Adw.PreferencesGroup()
         self.enabled = Adw.SwitchRow(title="Face unlock", subtitle="Your password keeps working either way")
         self.enabled.connect("notify::active", self._toggle)
         main.add(self.enabled)
         box.append(main)
 
-        where = Adw.PreferencesGroup(title="Use it for")
+        self.where = where = Adw.PreferencesGroup(title="Use it for")
         self.switches = {}
         for key, title, sub in (
             ("login", "Login and lock screen", "Also opens the keyring when the password is stored"),
-            ("sudo", "Terminal", "sudo commands"),
-            ("apps", "Apps", "Installing software, changing system settings"),
+            ("admin", "Administrator rights", "sudo, app installs and settings, also for programs you run"),
         ):
             row = Adw.SwitchRow(title=title, subtitle=sub)
             row.connect("notify::active", self._config_changed)
@@ -239,6 +240,8 @@ class Window(Adw.ApplicationWindow):
         self.keyring_row = self._row(more, "Keyring password", "Change", self.change_password)
         self.test_row = self._row(more, "Recognition", "Test", self.test)
         self.test_row.set_subtitle("See whether the camera knows you right now")
+        report = self._row(more, "Works on your laptop?", "Report", self.report)
+        report.set_subtitle("Tell others on GitHub, also if it does not")
         box.append(more)
         return page(box, "Sapa", "home")
 
@@ -317,7 +320,7 @@ class Window(Adw.ApplicationWindow):
             self._finished(done)
         elif kind == "error":
             done, self.busy = self.busy, None
-            self._failed(done, ev["text"])
+            self._failed(done, ev["text"], ev.get("confirm_light"))
 
     def _finished(self, done):
         self.start.set_sensitive(True)
@@ -359,12 +362,13 @@ class Window(Adw.ApplicationWindow):
             self._open("home")
             self.toast("Face unlock is on. Lock the screen to try it.")
 
-    def _failed(self, done, message):
+    def _failed(self, done, message, confirm_light=False):
         if message == "cancelled":
             return
         if done == "scan":
-            self.scan_title.set_label("No working infrared light")
+            self.scan_title.set_label("Is the red light on?" if confirm_light else "No working infrared light")
             self.scan_text.set_label(message)
+            self.scan_lit.set_visible(bool(confirm_light))
             self.scan_again.set_visible(True)
         elif done == "enroll":
             self.face_title.set_label("That did not work")
@@ -394,8 +398,8 @@ class Window(Adw.ApplicationWindow):
         elif self.nav.get_visible_page().get_tag() != tag:
             self.nav.push_by_tag(tag)
 
-    def scan(self):
-        if not self.ask("scan"):
+    def scan(self, self_lit=False):
+        if not self.ask("scan", self_lit=self_lit):
             return
         self._open("camera")
         self.scan_title.set_label("Looking for your infrared camera")
@@ -403,6 +407,7 @@ class Window(Adw.ApplicationWindow):
         self.scan_log.set_label(" ")
         self.scan_next.set_visible(False)
         self.scan_again.set_visible(False)
+        self.scan_lit.set_visible(False)
 
     def after_scan(self):
         if self.status["looks"] and not self.wizard:
@@ -455,6 +460,9 @@ class Window(Adw.ApplicationWindow):
         self.test_done.set_visible(False)
         self.test_again.set_visible(False)
 
+    def report(self):
+        Gtk.UriLauncher(uri=REPORT).launch(self, None, None)
+
     def turn_on(self):
         self.ask("enable")
 
@@ -480,7 +488,12 @@ class Window(Adw.ApplicationWindow):
             row.set_active(s["config"][key])
         self.strictness.set_selected(self.levels.index(s["config"]["strictness"]))
         cam = s["camera"]
-        self.camera_row.set_subtitle(f"{cam['name']} ({cam['vid']}:{cam['pid']})" if cam else "Not found yet")
+        name = GLib.markup_escape_text(f"{cam['name']} ({cam['vid']}:{cam['pid']})") if cam else "Not found yet"
+        self.camera_row.set_subtitle(name if s["screens"] else name + "\nCannot tell a face on a screen from a real one")
+        # These concern every account on this computer.
+        for widget in (self.main, self.where, self.camera_row):
+            widget.set_sensitive(s["admin"])
+        self.where.set_description("" if s["admin"] else "Only an administrator can change this")
         self.keyring_row.set_subtitle("Stored, the keyring opens with your face" if s["password"] else "Not stored")
         for row in self.look_rows:
             self.looks.remove(row)

@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use sapa::{auth, camera, daemon, enroll, helper, pam, scan, store, sys, vault, vision};
+use sapa::{auth, camera, daemon, enroll, helper, pam, scan, store, sys, usb, vault, vision};
 use std::io::Write;
 use std::sync::Arc;
 
@@ -9,6 +9,8 @@ Sapa: face unlock for Windows Hello infrared cameras
   sapa status          show what is set up
   sapa report          describe the cameras for a bug report (changes nothing)
   sudo sapa scan       find the infrared camera and its light
+                       (--external: also try cameras you plugged in,
+                       --light-is-on: you saw its red light yourself)
   sudo sapa add [name] learn your face
   sudo sapa forget     delete your enrolled faces and the stored password
   sudo sapa password   store your login password so the keyring opens too
@@ -26,20 +28,62 @@ fn account() -> Result<(u32, String)> {
     Ok((uid, sys::name_of(uid).context("unknown user")?))
 }
 
+fn on_off(b: bool) -> &'static str {
+    if b {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// Brings files from older versions up to date. Run by the package after an upgrade.
+fn migrate() -> Result<()> {
+    account()?;
+    // One damaged file must not keep the others from being updated.
+    let camera = || -> Result<()> {
+        let Some(mut p) = store::camera()? else { return Ok(()) };
+        if !p.migrate(&usb::nodes()) {
+            bail!("the camera was not found, open Sapa and search for it again");
+        }
+        store::save_camera(&p)
+    };
+    let vaults = std::fs::read_dir(store::VAULT).into_iter().flatten().flatten().filter_map(|e| {
+        let uid = e.file_name().to_string_lossy().strip_suffix(".cred")?.parse().ok()?;
+        Some(match sys::name_of(uid) {
+            Some(user) => vault::migrate(uid, &user),
+            None => std::fs::remove_file(e.path()).map_err(Into::into),
+        })
+    });
+    let done: Vec<Result<()>> = [camera(), store::save_config(&store::config())].into_iter().chain(vaults).collect();
+    let problems: Vec<String> = done.into_iter().filter_map(|r| Some(format!("{:#}", r.err()?))).collect();
+    if !problems.is_empty() {
+        bail!("{}", problems.join("; "));
+    }
+    Ok(())
+}
+
 fn status() -> Result<()> {
     match store::camera()? {
-        Some(p) => println!("Camera    {} ({}:{}, interface {})", p.name, p.vid, p.pid, p.interface),
+        Some(p) => {
+            println!("Camera    {} ({}:{}, interface {})", p.name, p.vid, p.pid, p.interface);
+            if !p.refuses_screens() {
+                println!("Warning   this camera cannot tell a face on a screen from a real one");
+            }
+        }
         None => println!("Camera    not set up"),
     }
     if sys::euid() == 0 {
         let (uid, name) = account()?;
         let looks = store::faces(uid, &name)?.map_or(0, |f| f.looks.len());
         println!("Faces     {looks} for {name}");
-        println!("Keyring   {}", if vault::exists(uid) { "opens with your face" } else { "password not stored" });
+        println!(
+            "Keyring   {}",
+            if vault::exists(uid, &name) { "opens with your face" } else { "password not stored" }
+        );
     }
     println!("Unlock    {}", if pam::enabled() { "on" } else { "off" });
     let c = store::config();
-    println!("Used for  login {}, sudo {}, apps {}", c.login, c.sudo, c.apps);
+    println!("Used for  login {}, administrator rights {}", on_off(c.login), on_off(c.admin));
     for r in pam::rivals() {
         println!("Warning   {r} is also active and will compete for the camera");
     }
@@ -70,17 +114,27 @@ fn read_password() -> Result<vault::Secret> {
 }
 
 fn main() -> Result<()> {
+    // pkexec passes the caller's umask on, and files written here must not be open to others.
+    // SAFETY: always succeeds.
+    unsafe { libc::umask(0o022) };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let never = || false;
     match args.first().map(String::as_str) {
         Some("status") => status()?,
-        Some("report") => print!("{}", scan::report()),
+        Some("report") => {
+            print!("{}", scan::report());
+            // Not part of the report itself, so it does not end up in a pipe or the form.
+            eprintln!("\nPaste this into https://github.com/azvyae/sapa/issues/new?template=device.yml");
+        }
         Some("daemon") => daemon::run()?,
         Some("helper") => helper::run()?,
+        Some("migrate") => migrate()?,
         Some("scan") => {
             account()?;
             println!("Sit in front of the laptop.");
-            let f = scan::scan(&mut |m| println!("{m}"), &never, &mut |_| {})?;
+            let has = |f: &str| args.iter().any(|a| a == f);
+            let how = scan::How { external: has("--external"), self_lit: has("--light-is-on") };
+            let f = scan::scan(how, &mut |m| println!("{m}"), &never, &mut |_| {})?;
             store::save_camera(&f.profile)?;
             println!("Saved. Next: sudo sapa add");
         }
@@ -105,9 +159,9 @@ fn main() -> Result<()> {
             println!("Saved. Next: sudo sapa test, then sudo sapa on");
         }
         Some("forget") => {
-            let (uid, _) = account()?;
+            let (uid, user) = account()?;
             store::delete_faces(uid)?;
-            vault::delete(uid)?;
+            vault::delete(uid, &user)?;
         }
         Some("password") => {
             let (uid, user) = account()?;
@@ -115,8 +169,8 @@ fn main() -> Result<()> {
             if !vault::password_is_right(&user, &p)? {
                 bail!("that is not the login password of {user}");
             }
-            vault::seal(uid, &p)?;
-            vault::open(uid)?.context("could not read the password back")?;
+            vault::seal(uid, &user, &p)?;
+            vault::open(uid, &user)?.context("could not read the password back")?;
             println!(
                 "Stored{}.",
                 if vault::has_tpm() {
@@ -144,7 +198,7 @@ fn main() -> Result<()> {
             pam::set(false)?;
         }
         Some("devices") => {
-            for c in camera::candidates() {
+            for c in camera::candidates(true) {
                 println!("{}{}", c.describe(), if c.hello { ", Windows Hello control" } else { "" });
             }
         }

@@ -24,8 +24,13 @@ pub struct Node {
     pub vid: String,
     pub pid: String,
     pub serial: String,
-    /// Physical position, e.g. `3-6`.
+    /// Bus position, e.g. `3-6`. Bus numbers can change between boots.
     pub port: String,
+    /// Where it is plugged in: controller, bus speed and port chain. The same on every
+    /// boot, and nothing a USB device can choose for itself.
+    pub place: String,
+    /// The firmware says this port is inside the case.
+    pub fixed: bool,
     /// VideoControl interface the node hangs off.
     pub interface: u8,
     /// Position among the nodes of the same interface.
@@ -65,13 +70,22 @@ fn node(sys: &Path) -> Option<Node> {
         .into_iter()
         .filter(|u| u.interface == interface)
         .collect();
+    let root = usb.ancestors().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("usb")))?;
+    let port = usb.file_name()?.to_string_lossy().into_owned();
     Some(Node {
         dev: Path::new("/dev").join(sys.file_name()?),
         name: read(&sys.join("name")),
         vid,
         pid: read(&usb.join("idProduct")),
         serial: read(&usb.join("serial")),
-        port: usb.file_name()?.to_string_lossy().into_owned(),
+        place: format!(
+            "{}/{}/{}",
+            root.parent()?.file_name()?.to_string_lossy(),
+            read(&root.join("speed")),
+            port.split_once('-')?.1
+        ),
+        fixed: read(&usb.join("removable")) == "fixed",
+        port,
         interface,
         index: read(&sys.join("index")).parse().unwrap_or(0),
         units,
@@ -135,6 +149,32 @@ mod tests {
         assert_eq!(hello.len(), 1);
         assert_eq!((hello[0].interface, hello[0].unit), (2, 14));
         assert_eq!(hello[0].selectors, [2, 3, 6, 9]);
+    }
+
+    #[test]
+    fn a_place_outlives_new_bus_and_video_numbers() {
+        let tmp = std::env::temp_dir().join(format!("sapa-usb-{}", std::process::id()));
+        let boot = |name: &str, bus: &str, video: &str| {
+            let usb = tmp.join(name).join(format!("0000:00:14.0/usb{bus}/{bus}-6"));
+            let intf = usb.join(format!("{bus}-6:1.2"));
+            fs::create_dir_all(&intf).unwrap();
+            for (f, v) in [("idVendor", "174f"), ("idProduct", "181d"), ("serial", "0001"), ("removable", "fixed")] {
+                fs::write(usb.join(f), format!("{v}\n")).unwrap();
+            }
+            fs::write(usb.parent().unwrap().join("speed"), "480\n").unwrap();
+            fs::write(usb.join("descriptors"), YOGA).unwrap();
+            fs::write(intf.join("bInterfaceNumber"), "02\n").unwrap();
+            let class = tmp.join(name).join("class");
+            fs::create_dir_all(class.join(video)).unwrap();
+            fs::write(class.join(video).join("index"), "0\n").unwrap();
+            std::os::unix::fs::symlink(&intf, class.join(video).join("device")).unwrap();
+            nodes_in(&class).remove(0)
+        };
+        let (a, b) = (boot("a", "3", "video2"), boot("b", "1", "video7"));
+        fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(a.place, "0000:00:14.0/480/6");
+        assert_eq!(a.place, b.place);
+        assert!(a.fixed && a.port != b.port && a.dev != b.dev && a.units.len() == 4);
     }
 
     #[test]
