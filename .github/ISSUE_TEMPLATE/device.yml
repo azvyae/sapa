@@ -39,7 +39,7 @@ body:
     id: system
     attributes:
       label: Linux version
-      placeholder: Ubuntu 26.04
+      placeholder: Ubuntu 26.04 or Fedora 45
     validations:
       required: true
   - type: checkboxes

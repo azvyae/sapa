@@ -50,7 +50,7 @@ pub fn camera_covered(built_in: bool) -> bool {
     built_in && lid_closed()
 }
 
-/// Whether an account may change settings that affect everyone, by polkit's rule on Debian and Ubuntu.
+/// Whether an account may change settings that affect everyone, by polkit's rule on this system.
 pub fn is_admin(uid: u32) -> bool {
     if uid == 0 {
         return true;
@@ -63,7 +63,8 @@ pub fn is_admin(uid: u32) -> bool {
         return false;
     }
     groups.truncate(n.max(0) as usize);
-    [c"sudo", c"admin"].iter().any(|g| {
+    let admins: &[&CStr] = if crate::pam::uses_authselect() { &[c"wheel"] } else { &[c"sudo", c"admin"] };
+    admins.iter().any(|g| {
         // SAFETY: valid C string; the result is read before any other group call.
         let gid = unsafe { libc::getgrnam(g.as_ptr()).as_ref().map(|g| g.gr_gid) };
         gid.is_some_and(|gid| groups.contains(&gid))

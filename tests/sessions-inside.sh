@@ -5,23 +5,27 @@ fail() {
     echo "FAILED: $*" >&2
     find /run/systemd/sessions -type f -exec head -50 {} + 2>/dev/null | grep -aE '==>|^(UID|CLASS|REMOTE|ACTIVE|STATE|SEAT|TTY)=' || true
     journalctl -u sapa -n 20 --no-pager -o cat || true
+    echo '-- everything else'; journalctl -n 60 --no-pager -o cat | grep -av '^sapa' || true
     exit 1
 }
 systemctl --version | head -1
 
-dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null
+if command -v dpkg >/dev/null; then admins=sudo ssh=ssh; dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null; else admins=wheel ssh=sshd; dnf install -yq --disablerepo='*' /src/dist/sapa-*.x86_64.rpm; fi
 useradd -m -s /bin/bash budi
 echo 'budi:right horse' | chpasswd
-usermod -aG sudo budi
-pam-auth-update --enable sapa sapa-password
+usermod -aG $admins budi
+# Red Hat keeps this file at mode 000 and reads it by capability. On an Ubuntu host, AppArmor's rules
+# for unix_chkpwd reach into this container and forbid that, so here the owner may simply read it.
+[ "$(stat -c %a /etc/shadow)" != 0 ] || chmod 400 /etc/shadow
 systemctl is-active --quiet sapa.socket || fail "socket not running"
 budi=$(id -u budi)
 install -d -m700 /var/lib/sapa/faces
 python3 -c "import json; json.dump({'user': 'budi', 'looks': [{'label': 'x', 'created': 1, 'samples': [json.load(open('/src/crates/sapa/tests/fixtures/face.opencv.json'))]}]}, open('/var/lib/sapa/faces/$budi.json', 'w'))"
+SUDO_UID=$budi sapa on
 
 su budi -c 'mkdir -m700 ~/.ssh && ssh-keygen -qt ed25519 -N "" -f ~/.ssh/id_ed25519 && cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys'
-mkdir -p /run/sshd && systemctl restart ssh 2>/dev/null || systemctl start ssh.service
-over_ssh() { su budi -c "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR localhost $(printf %q "$1")" </dev/null 2>&1 || true; }
+mkdir -p /run/sshd && systemctl restart $ssh 2>/dev/null || systemctl start $ssh.service
+over_ssh() { su budi -c "ssh -o StrictHostKeyChecking=no -o LogLevel=VERBOSE localhost $(printf %q "$1")" </dev/null 2>&1 || true; }
 
 # A console login whose shell runs what is written to a pipe.
 mkfifo -m666 /tmp/run /tmp/said
@@ -51,14 +55,14 @@ asks='sudo -kS -p "" true'
 via_manager="systemd-run --user --pipe --wait -q $asks"
 verdict() {
     local since t=$SECONDS
-    since=$(journalctl -u sapa -n 0 --show-cursor -q | sed -n 's/^-- cursor: //p')
+    since=$(journalctl -u sapa -n 0 --show-cursor -q | sed -n 's/^-- cursor: //p') || true
     "$@" </dev/null >/tmp/output 2>&1 || true
     [ $((SECONDS - t)) -le 6 ] || fail "took $((SECONDS - t)) seconds: $*"
     journalctl --sync
     journalctl -u sapa -o cat -q ${since:+--after-cursor="$since"} | grep -aE 'refused to check budi|budi not recognised' | tail -1
 }
-yes() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"not recognised"* ]] || fail "$what should get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: checked"; }
-no() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"refused"* ]] || fail "$what must not get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: refused"; }
+yes() { local what=$1 v; shift; v=$(verdict "$@") || true; [[ $v == *"not recognised"* ]] || fail "$what should get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: checked"; }
+no() { local what=$1 v; shift; v=$(verdict "$@") || true; [[ $v == *"refused"* ]] || fail "$what must not get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: refused"; }
 
 no "SSH without anyone at the laptop" over_ssh "$asks"
 no "SSH through the user's service manager" over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager"
@@ -78,6 +82,7 @@ no "the console during an SSH login" at_console "$asks"
 pkill -u budi -x ssh || true
 pkill -u budi -x sleep || true
 wait || true
+for _ in $(seq 100); do grep -aqs '^REMOTE=1' $(find /run/systemd/sessions -type f) || break; sleep 0.1; done
 sleep 1
 yes "the console after SSH has ended" at_console "$asks"
 
@@ -87,6 +92,7 @@ no "a program left running by SSH" left
 # The same through the service manager. Its request no longer shows where it came from.
 left_job() { over_ssh "nohup sh -c 'sleep 2; XDG_RUNTIME_DIR=/run/user/$budi $via_manager' > /dev/null 2>&1 < /dev/null &"; sleep 3; }
 no "a job started by what SSH left running" left_job
+for _ in $(seq 100); do grep -aqs '^REMOTE=1' $(find /run/systemd/sessions -type f) || break; sleep 0.1; done
 sleep 1
 yes "the console once nothing of SSH is left" at_console "$asks"
 

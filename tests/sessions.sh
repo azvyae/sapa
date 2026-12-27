@@ -9,5 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 box=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp -v "$PWD:/src:ro" "$1")
 trap 'docker rm -f "$box" >/dev/null' EXIT
-docker exec "$box" systemctl is-system-running --wait || true
+# It answers "running" or "degraded" once started; before that there may be nothing to ask.
+for _ in $(seq 60); do
+    state=$(docker exec "$box" systemctl is-system-running --wait 2>/dev/null) || true
+    [[ $state == running || $state == degraded ]] && break
+    sleep 0.5
+done
+echo "system: $state"
 docker exec -e LANG=C.UTF-8 "$box" bash /src/tests/sessions-inside.sh

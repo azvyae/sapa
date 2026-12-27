@@ -54,7 +54,8 @@ fn migrate() -> Result<()> {
             None => std::fs::remove_file(e.path()).map_err(Into::into),
         })
     });
-    let done: Vec<Result<()>> = [camera(), store::save_config(&store::config())].into_iter().chain(vaults).collect();
+    let done: Vec<Result<()>> =
+        [camera(), store::save_config(&store::config()), pam::refresh()].into_iter().chain(vaults).collect();
     let problems: Vec<String> = done.into_iter().filter_map(|r| Some(format!("{:#}", r.err()?))).collect();
     if !problems.is_empty() {
         bail!("{}", problems.join("; "));
@@ -129,6 +130,11 @@ fn main() -> Result<()> {
         Some("daemon") => daemon::run()?,
         Some("helper") => helper::run()?,
         Some("migrate") => migrate()?,
+        // Run by the package when authselect was updated.
+        Some("refresh") => {
+            account()?;
+            pam::refresh()?;
+        }
         Some("scan") => {
             account()?;
             println!("Sit in front of the laptop.");

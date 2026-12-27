@@ -1,6 +1,6 @@
 # Sapa
 
-Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb`, set up in an app.
+Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb` or `.rpm`, set up in an app.
 
 **[sapa.azvya.dev](https://sapa.azvya.dev)** · [Report your laptop](https://github.com/azvyae/sapa/issues/new?template=device.yml) · [Changelog](CHANGELOG.md)
 
@@ -16,11 +16,16 @@ Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb`, 
 
 ## Install
 
-You need Ubuntu 24.04 or newer, or Debian 13 or newer, on a 64-bit Intel or AMD laptop.
+You need a 64-bit Intel or AMD laptop with one of these:
 
-1. Download `sapa_*_amd64.deb` from the [latest release](https://github.com/azvyae/sapa/releases/latest).
-2. Double-click it, or run `sudo apt install ./sapa_*_amd64.deb`.
-3. Open **Sapa** from the app menu and follow the steps. It takes about a minute.
+| System | File in the [latest release](https://github.com/azvyae/sapa/releases/latest) | Install it |
+| --- | --- | --- |
+| Ubuntu 24.04 or newer, Debian 13 or newer | `sapa_*_amd64.deb` | Double-click it, or `sudo apt install ./sapa_*_amd64.deb` |
+| Fedora 44 or newer, Red Hat Enterprise Linux 10, AlmaLinux 10, Rocky Linux 10 | `sapa-*.x86_64.rpm` | `sudo dnf install ./sapa-*.x86_64.rpm` |
+
+Then open **Sapa** from the app menu and follow the steps. It takes about a minute.
+
+On Fedora and Red Hat, everything except a real camera has been tested, on Fedora 44, Fedora 45 and AlmaLinux 10. Please [tell how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml).
 
 Installing alone changes nothing about your login. Face unlock starts when you turn it on in the app.
 
@@ -95,15 +100,18 @@ journalctl -u sapa   # what happened
 Every release from 1.0.0 on carries proof that GitHub built it from this repository:
 
 ```sh
-gh attestation verify sapa_*_amd64.deb --repo azvyae/sapa
+gh attestation verify sapa_*_amd64.deb --repo azvyae/sapa    # or sapa-*.x86_64.rpm
 ```
+
+The `.rpm` has no GPG signature, and `dnf` says so while installing it.
 
 Found a security problem? Please [report it privately](https://github.com/azvyae/sapa/security/advisories/new).
 
 ## Remove
 
 ```sh
-sudo apt purge sapa
+sudo apt purge sapa     # Ubuntu, Debian
+sudo dnf remove sapa    # Fedora, Red Hat
 ```
 
 This restores the login settings and deletes your face data and stored password.
@@ -114,10 +122,10 @@ This restores the login settings and deletes your face data and stored password.
 sudo apt install libpam0g-dev
 scripts/fetch-models.sh
 cargo build --release
-scripts/build-deb.sh
+scripts/build-deb.sh    # or scripts/build-rpm.sh, which needs rpmbuild
 ```
 
-Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/app.py` (the app), `bun test` in `site/` (the website), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
+Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/selinux.sh` (a Fedora virtual machine), `tests/app.py` (the app), `bun test` in `site/` (the website), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
 
 ## Licence
 

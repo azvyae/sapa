@@ -77,6 +77,7 @@ fn is_login(service: &str) -> bool {
             | "gdm"
             | "lightdm"
             | "sddm"
+            | "plasmalogin"
             | "greetd"
             | "ly"
             | "lxdm"
