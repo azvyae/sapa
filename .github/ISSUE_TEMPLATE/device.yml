@@ -1,0 +1,59 @@
+name: Device report
+description: Tell others whether Sapa works on your laptop or camera
+title: "[Device] "
+labels: [device]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Working devices go on the [list](https://sapa.azvya.dev/en/#devices). Reports about devices that fail help just as much.
+        Silakan tulis dalam bahasa Indonesia atau Inggris.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - Yes, the light blinks and my face is recognised
+        - Partly
+        - No, no infrared camera was found
+        - No, the infrared light stays off
+        - No, something else
+    validations:
+      required: true
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop or camera model
+      placeholder: Lenovo Yoga Pro 7 14IRH8
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `sapa report`
+      description: Run it in a terminal and paste everything. It lists the laptop model, kernel version and cameras, and changes nothing.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Linux version
+      placeholder: Ubuntu 26.04
+    validations:
+      required: true
+  - type: checkboxes
+    id: used
+    attributes:
+      label: What did you try successfully?
+      options:
+        - label: First login after a restart
+        - label: Lock screen
+        - label: sudo
+        - label: Installing apps
+        - label: Keyring opens without a password
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: If it does not work, the output of `journalctl -u sapa -n 50` helps. It contains your user name, so replace that if you prefer.

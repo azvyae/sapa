@@ -1,0 +1,16 @@
+{
+  "name": "sapa-web",
+  "private": true,
+  "type": "module",
+  "description": "The website of Sapa at sapa.azvya.dev",
+  "license": "MIT",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "bun scripts/dev.ts",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "gsap": "^3.15.1",
+    "wrangler": "^4.177.0"
+  }
+}

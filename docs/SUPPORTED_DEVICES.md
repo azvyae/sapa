@@ -8,7 +8,7 @@ Sapa works with USB cameras that offer Microsoft's *face authentication* control
 | --- | --- | --- |
 | Lenovo Yoga Pro 7 14IRH8 (82Y7) | `174f:181d` | Blinks, found automatically |
 
-Yours works? Please [open an issue](https://github.com/azvyae/sapa/issues/new) with the output of `sapa report` and it goes on this list.
+Yours works? Please [fill in the device form](https://github.com/azvyae/sapa/issues/new?template=device.yml) and it goes on this list.
 
 ## Reported by others to work with the same control
 

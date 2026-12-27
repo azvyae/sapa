@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 #[test]
 #[ignore = "needs an infrared camera and a person"]
 fn finds_the_light_and_recognises_who_sits_there() {
-    let found = scan(&mut |m| println!("{m}"), &|| false, &mut |_| {}).unwrap();
+    let found = scan(false, &mut |m| println!("{m}"), &|| false, &mut |_| {}).unwrap();
     println!("{:#?}\n{:?}", found.profile, found.light);
 
     let v = Vision::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models")).unwrap();

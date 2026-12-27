@@ -62,8 +62,16 @@ fn try_mode(
 }
 
 /// Tries every infrared camera and returns the first whose light demonstrably works.
-pub fn scan(log: &mut dyn FnMut(String), stop: &dyn Fn() -> bool, show: &mut dyn FnMut(&Gray)) -> Result<Found> {
-    let all = candidates();
+///
+/// `external` also tries plugged-in cameras on a laptop that has its own.
+pub fn scan(
+    external: bool,
+    log: &mut dyn FnMut(String),
+    stop: &dyn Fn() -> bool,
+    show: &mut dyn FnMut(&Gray),
+) -> Result<Found> {
+    let all = candidates(external);
+    let mut bright = false;
     if all.is_empty() {
         bail!("No infrared camera found. Sapa needs a Windows Hello camera connected over USB.");
     }
@@ -82,6 +90,8 @@ pub fn scan(log: &mut dyn FnMut(String), stop: &dyn Fn() -> bool, show: &mut dyn
             pid: c.node.pid.clone(),
             serial: c.node.serial.clone(),
             port: c.node.port.clone(),
+            place: c.node.place.clone(),
+            fixed: c.node.fixed,
             interface: c.node.interface,
             index: c.node.index,
             format: fourcc_name(c.fourcc),
@@ -101,6 +111,13 @@ pub fn scan(log: &mut dyn FnMut(String), stop: &dyn Fn() -> bool, show: &mut dyn
                     Ok((light, faded)) => {
                         faded_any |= faded;
                         if let Some(p) = light.pattern {
+                            // A light that should blink but looks steady is daylight. Saving that would
+                            // switch the check against screens off for good.
+                            if m == MODE_ALTERNATING && p != Pattern::Alternating {
+                                bright = true;
+                                log(format!("{}{how}: too bright here to see it", mode_name(m)));
+                                continue;
+                            }
                             log(format!(
                                 "{}{how}: light on, {:.0} lit against {:.0} dark",
                                 mode_name(m),
@@ -118,6 +135,9 @@ pub fn scan(log: &mut dyn FnMut(String), stop: &dyn Fn() -> bool, show: &mut dyn
             if !companion && !hello.is_empty() && !faded_any {
                 log("Trying again with the colour camera running".into());
             }
+        }
+        if bright {
+            bail!("It is too bright to see the infrared light. Close the curtains or move out of the sun, then search again.");
         }
         let base = match try_mode(c, None, false, stop, show) {
             Ok((l, _)) => l,

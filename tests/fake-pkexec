@@ -20,9 +20,11 @@ state = {
     "looks": [{"label": "Look 1", "created": 1798370000}] if ready else [],
     "password": bool(ready),
     "tpm": True,
+    "admin": not os.environ.get("FAKE_PLAIN_USER"),
+    "screens": True,
     "enabled": bool(ready),
     "rivals": [],
-    "config": {"strictness": "balanced", "login": True, "sudo": True, "apps": True},
+    "config": {"strictness": "balanced", "login": True, "admin": True},
 }
 
 

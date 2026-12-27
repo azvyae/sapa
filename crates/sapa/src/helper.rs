@@ -1,7 +1,9 @@
 //! Root side of the setup app: JSON lines on stdin and stdout.
 //!
 //! The app starts it once through pkexec, so one password covers a whole setup.
-//! It only ever works on the account that asked (`PKEXEC_UID`).
+//! It only ever works on the account that asked (`PKEXEC_UID`). The camera, the switches and
+//! turning face unlock on or off concern every account, so those need an administrator's account:
+//! approving somebody's own face must not hand them the whole computer.
 
 use crate::camera::Session;
 use crate::enroll::{enroll, Event};
@@ -43,6 +45,12 @@ enum Request {
     Enable,
     Disable,
     Cancel,
+}
+
+impl Request {
+    fn concerns_everyone(&self) -> bool {
+        matches!(self, Self::Scan | Self::Config { .. } | Self::Enable | Self::Disable)
+    }
 }
 
 fn send(v: Value) {
@@ -99,11 +107,14 @@ impl Account {
 
     fn status(&self) -> Result<Value> {
         let faces = store::faces(self.uid, &self.name)?;
+        let camera = store::camera()?;
         Ok(json!({
             "ev": "status",
-            "camera": store::camera()?,
+            "admin": sys::is_admin(self.uid),
+            "screens": camera.as_ref().is_none_or(|c| c.refuses_screens()),
+            "camera": camera,
             "looks": faces.map(|f| f.looks.iter().map(|l| json!({"label": l.label, "created": l.created})).collect::<Vec<_>>()).unwrap_or_default(),
-            "password": vault::exists(self.uid),
+            "password": vault::exists(self.uid, &self.name),
             "tpm": vault::has_tpm(),
             "enabled": pam::enabled(),
             "rivals": pam::rivals(),
@@ -112,14 +123,18 @@ impl Account {
     }
 
     fn run(&mut self, r: Request) -> Result<()> {
+        if r.concerns_everyone() && !sys::is_admin(self.uid) {
+            bail!("This changes face unlock for everyone. An administrator has to do it from their own account.");
+        }
         let stop = self.stop.clone();
         let stop = move || stop.load(Ordering::Relaxed);
         match r {
             Request::Status | Request::Cancel => {}
             Request::Scan => {
                 let mut preview = Preview::new();
-                let f =
-                    scan::scan(&mut |m| send(json!({"ev": "log", "text": m})), &stop, &mut |g| preview.show(g, None))?;
+                let f = scan::scan(false, &mut |m| send(json!({"ev": "log", "text": m})), &stop, &mut |g| {
+                    preview.show(g, None)
+                })?;
                 store::save_camera(&f.profile)?;
                 send(
                     json!({"ev": "found", "camera": f.profile, "lit": f.light.lit, "dark": f.light.dark, "controlled": f.controlled}),
@@ -147,15 +162,15 @@ impl Account {
                 if !vault::password_is_right(&self.name, &p)? {
                     bail!("That is not your login password.");
                 }
-                vault::seal(self.uid, &p)?;
+                vault::seal(self.uid, &self.name, &p)?;
                 // Prove it can be read back before promising anything.
-                let back = vault::open(self.uid)?.context("the stored password is missing")?;
+                let back = vault::open(self.uid, &self.name)?.context("the stored password is missing")?;
                 if back.bytes() != p.bytes() {
-                    vault::delete(self.uid)?;
+                    vault::delete(self.uid, &self.name)?;
                     bail!("The password could not be stored safely.");
                 }
             }
-            Request::ForgetPassword => vault::delete(self.uid)?,
+            Request::ForgetPassword => vault::delete(self.uid, &self.name)?,
             Request::Config { config } => store::save_config(&config)?,
             Request::RemoveLook { index } => {
                 if let Some(mut f) = store::faces(self.uid, &self.name)? {
@@ -251,12 +266,24 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_account_can_only_touch_its_own_things() {
+        let all = |l: &str| serde_json::from_str::<Request>(l).unwrap().concerns_everyone();
+        for l in [r#"{"cmd":"scan"}"#, r#"{"cmd":"enable"}"#, r#"{"cmd":"disable"}"#, r#"{"cmd":"config","config":{}}"#]
+        {
+            assert!(all(l), "{l}");
+        }
+        for l in [r#"{"cmd":"test"}"#, r#"{"cmd":"forget-password"}"#, r#"{"cmd":"enroll","label":"Me"}"#] {
+            assert!(!all(l), "{l}");
+        }
+    }
+
+    #[test]
     fn understands_the_app() {
         for l in [
             r#"{"cmd":"scan"}"#,
             r#"{"cmd":"enroll","label":"Me"}"#,
             r#"{"cmd":"set-password","password":"x"}"#,
-            r#"{"cmd":"config","config":{"sudo":false}}"#,
+            r#"{"cmd":"config","config":{"admin":false}}"#,
             r#"{"cmd":"remove-look","index":0}"#,
         ] {
             assert!(serde_json::from_str::<Request>(l).is_ok(), "{l}");

@@ -6,24 +6,30 @@ on:
     tags: ["v*"]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Actions are pinned to commits, because tags can be moved. No third-party action touches the
+# package, and the build of a release starts without any cache another run could have filled.
 jobs:
   check:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev shellcheck
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: models/*.onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev shellcheck
       - run: scripts/fetch-models.sh
       - run: cargo fmt --check
       - run: shellcheck scripts/*.sh packaging/postinst packaging/prerm packaging/postrm
@@ -33,18 +39,24 @@ jobs:
   # Built on the oldest supported Ubuntu, so the binaries run on newer ones too.
   package:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: models/*.onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: package-${{ hashFiles('Cargo.lock') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev
       - run: scripts/fetch-models.sh
       - run: cargo build --locked --release
       - run: scripts/build-deb.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb
           path: dist/*.deb
@@ -52,14 +64,18 @@ jobs:
   install:
     needs: package
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13"]
-        part: [auth, timeout, keyring, removal]
+        part: [auth, origin, settings, timeout, keyring, removal]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deb
           path: dist
@@ -68,27 +84,53 @@ jobs:
 
   app:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb dbus-x11
       - run: GSK_RENDERER=cairo xvfb-run dbus-run-session /usr/bin/python3 tests/app.py
 
+  site:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, package, install, app]
+    if: github.ref_type == 'tag'
+    needs: [check, package, install, app, site]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deb
           path: dist
       - run: |
-          cd dist
-          test -f "sapa_${GITHUB_REF_NAME#v}_amd64.deb"
-          sha256sum ./*.deb > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" ./*.deb SHA256SUMS --title "Sapa ${GITHUB_REF_NAME#v}" --generate-notes
+          test -f "dist/sapa_${GITHUB_REF_NAME#v}_amd64.deb"
+          (cd dist && sha256sum ./*.deb > SHA256SUMS)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.deb
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS --verify-tag --title "Sapa ${GITHUB_REF_NAME#v}" --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

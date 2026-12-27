@@ -43,17 +43,34 @@ impl Refusal {
     }
 }
 
-/// Which switch in the app governs a PAM service. Unlisted services never start the camera.
-pub fn allowed(service: &str, c: &Config) -> bool {
+/// What a yes means for a PAM service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// Opens the screen for the person in front of it.
+    Login,
+    /// Gives administrator rights to whoever asked.
+    Admin,
+}
+
+/// Unlisted services never start the camera. `su` is missing on purpose: it checks
+/// the target's face, not the caller's.
+pub fn purpose(service: &str) -> Option<Purpose> {
     match service {
-        "sudo" | "sudo-i" | "su" | "su-l" | "doas" => c.sudo,
-        "polkit-1" => c.apps,
-        s => is_login(s) && c.login,
+        "sudo" | "sudo-i" | "doas" | "polkit-1" => Some(Purpose::Admin),
+        s => is_login(s).then_some(Purpose::Login),
     }
 }
 
-/// Login managers and lock screens, the only services that get the keyring password.
-pub fn is_login(service: &str) -> bool {
+/// Whether the switch in the app that governs this purpose is on.
+pub fn allowed(p: Purpose, c: &Config) -> bool {
+    match p {
+        Purpose::Login => c.login,
+        Purpose::Admin => c.admin,
+    }
+}
+
+/// Login managers and lock screens.
+fn is_login(service: &str) -> bool {
     matches!(
         service,
         "gdm-password"
@@ -106,7 +123,7 @@ pub fn recognise(
             return Err(Refusal::Broken);
         }
     };
-    if sys::camera_covered(&profile.port) {
+    if sys::camera_covered(profile.fixed) {
         return Err(Refusal::LidClosed);
     }
     let threshold = store::config().strictness.threshold();
@@ -181,15 +198,15 @@ pub fn recognise(
             Refusal::Broken
         })?;
         let mut hit = false;
-        for f in found.iter().filter(|f| f.score > 0.7 && f.w >= 40.0).take(3) {
+        // Only the person in front counts, not the owner somewhere behind them.
+        if let Some(f) = found.first().filter(|f| f.score > 0.7 && f.w >= 40.0) {
             seen = true;
-            if !gate.lit_by_us(&frame, (f.x, f.y, f.w, f.h)) {
-                continue;
-            }
-            if let Ok(e) = vision.embed(&frame, f) {
-                let score = faces.best_match(&e);
-                best = best.max(score);
-                hit |= score >= threshold;
+            if gate.lit_by_us(&frame, (f.x, f.y, f.w, f.h)) {
+                if let Ok(e) = vision.embed(&frame, f) {
+                    let score = faces.best_match(&e);
+                    best = best.max(score);
+                    hit = score >= threshold;
+                }
             }
         }
         if !found.is_empty() {
@@ -206,19 +223,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn switches_cover_the_right_services() {
-        let c = Config { sudo: false, ..Config::default() };
-        assert!(!allowed("sudo", &c) && !allowed("su", &c));
-        assert!(allowed("polkit-1", &c) && allowed("gdm-password", &c));
-        // Printing, cron, SSH and unknown services must not trigger the camera.
-        for s in ["cups", "cron", "sshd", "chsh", "gdm-launch-environment", ""] {
-            assert!(!allowed(s, &Config::default()), "{s}");
+    fn services_are_sorted_by_what_a_yes_gives() {
+        for s in ["sudo", "sudo-i", "polkit-1"] {
+            assert_eq!(purpose(s), Some(Purpose::Admin), "{s}");
+        }
+        assert_eq!(purpose("gdm-password"), Some(Purpose::Login));
+        // su would approve one account with another person's face. The rest have no business with a camera.
+        for s in ["su", "su-l", "cups", "cron", "sshd", "chsh", "gdm-launch-environment", ""] {
+            assert_eq!(purpose(s), None, "{s}");
         }
     }
 
     #[test]
-    fn only_login_screens_get_the_keyring_password() {
-        assert!(is_login("gdm-password"));
-        assert!(!is_login("sudo") && !is_login("polkit-1"));
+    fn one_switch_covers_every_way_to_administrator_rights() {
+        let c = Config { admin: false, ..Config::default() };
+        assert!(!allowed(Purpose::Admin, &c) && allowed(Purpose::Login, &c));
     }
 }

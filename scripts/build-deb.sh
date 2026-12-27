@@ -21,6 +21,8 @@ install -Dm644 packaging/dev.azvya.Sapa.desktop "$root/usr/share/applications/de
 install -Dm644 packaging/dev.azvya.Sapa.svg "$root/usr/share/icons/hicolor/scalable/apps/dev.azvya.Sapa.svg"
 install -Dm644 packaging/dev.azvya.sapa.policy "$root/usr/share/polkit-1/actions/dev.azvya.sapa.policy"
 install -Dm644 packaging/copyright "$root/usr/share/doc/sapa/copyright"
+install -d -m755 "$root/etc/sapa"
+install -d -m700 "$root/var/lib/sapa"
 mkdir -p "$root/DEBIAN"
 for f in postinst prerm postrm; do install -m755 "packaging/$f" "$root/DEBIAN/$f"; done
 

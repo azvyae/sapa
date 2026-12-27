@@ -1,0 +1,26 @@
+# Changelog
+
+## 1.0.0
+
+**Update if you use 0.1.0.** Two independent security audits of 0.1.0 found that a face check could be used by someone other than the person in front of the camera. All findings are fixed.
+
+Security:
+
+- **Only the person at the laptop can use their face.** In 0.1.0, another account could become you with `su` or get administrator rights through `pkexec` while you sat there, and an SSH login could do the same. Sapa now learns who asked, and refuses other accounts, remote sessions, cron jobs and background services. `su` never uses a face.
+- **The stored password leaves the vault only at the first login.** Before, programs running as you could wait for it at every screen unlock.
+- **The built-in camera cannot be replaced by a copy.** It is now tied to its place inside the laptop, which a USB gadget cannot fake.
+- **Only the face in front counts**, not an owner somewhere in the background.
+- **One switch for administrator rights.** `sudo` and app dialogs give the same rights, so turning off just one protected nothing. If either was off in 0.1.0, the new switch is off.
+- Changing the camera or the switches needs an administrator's account. Approving someone's own face no longer hands them these.
+- Settings and face data are created with fixed permissions and refused if others could have written them.
+- Failed attempts are counted across restarts.
+- Searching for the camera in bright sun no longer saves a setting that skips the check against screens.
+- Releases are built without shared caches from pinned actions, and carry a [build attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations).
+
+Also new: the website [sapa.azvya.dev](https://sapa.azvya.dev) and a form for device reports.
+
+Updating keeps your face, password and settings.
+
+## 0.1.0
+
+First release.

@@ -5,10 +5,13 @@
 //! here. systemd starts the service on the first connection, also before login.
 //!
 //! Protocol, one request per connection, fields separated by tabs:
-//!   `AUTH service user`        -> `WAIT`, then `OK hex-password`, `OK -` or `NO reason`
-//!   `PASS service user hex`    -> `DONE`, after a password was accepted
+//!   `AUTH service user origin-uid origin-pid` -> `WAIT`, then `OK hex-password`, `OK -` or `NO reason`
+//!   `PASS service user hex`                   -> `DONE`, after a password was accepted
+//!
+//! Setuid programs and polkit's helper connect as root whoever started them, so the
+//! module says who asked. That is believed from root only; pid 0 means the peer itself.
 
-use crate::auth::{allowed, is_login, recognise, Refusal};
+use crate::auth::{allowed, purpose, recognise, Purpose, Refusal};
 use crate::store::{self, models_dir};
 use crate::vision::Vision;
 use crate::{sys, vault};
@@ -24,6 +27,8 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 const RUN: &str = "/run/sapa";
+/// Kept on disk, so switching the laptop off and on does not give new attempts.
+const MISSES: &str = "/var/lib/sapa/misses";
 const SOCKET: &str = "/run/sapa/sapa.sock";
 /// The models take about 150 MB, so the service leaves when idle and comes back on demand.
 const IDLE: Duration = Duration::from_secs(180);
@@ -75,13 +80,17 @@ fn hung_up(s: &UnixStream) -> bool {
 }
 
 fn misses_path(uid: u32) -> PathBuf {
-    Path::new(RUN).join(format!("misses-{uid}"))
+    Path::new(MISSES).join(uid.to_string())
 }
 fn misses(uid: u32) -> u32 {
     fs::read_to_string(misses_path(uid)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }
 fn set_misses(uid: u32, n: u32) {
-    let _ = if n == 0 { fs::remove_file(misses_path(uid)) } else { fs::write(misses_path(uid), n.to_string()) };
+    if n == 0 {
+        let _ = fs::remove_file(misses_path(uid));
+    } else if let Err(e) = store::private_dir(MISSES).and_then(|_| Ok(fs::write(misses_path(uid), n.to_string())?)) {
+        eprintln!("could not count a failed attempt: {e:#}");
+    }
 }
 
 pub fn hex(b: &[u8]) -> String {
@@ -95,11 +104,22 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
 }
 
-/// Splits a request line into command, service, user and optional rest.
-fn parse(line: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+/// Splits a request line into command, service, user and the rest.
+fn parse(line: &str) -> Option<(&str, &str, &str, Vec<&str>)> {
     let mut p = line.trim_end_matches('\n').split('\t');
-    let (cmd, service, user, rest) = (p.next()?, p.next()?, p.next()?, p.next());
-    (!user.is_empty() && p.next().is_none()).then_some((cmd, service, user, rest))
+    let (cmd, service, user) = (p.next()?, p.next()?, p.next()?);
+    let rest: Vec<&str> = p.collect();
+    (!user.is_empty() && rest.len() <= 2).then_some((cmd, service, user, rest))
+}
+
+/// Who asked, as the module reports it from a root process, or the peer itself.
+fn origin(from: &Peer, rest: &[&str]) -> Option<Peer> {
+    if from.uid != 0 {
+        return Some(Peer { pid: from.pid, uid: from.uid });
+    }
+    let [uid, pid] = rest else { return None };
+    let pid = pid.parse().ok().filter(|p| *p >= 0)?;
+    Some(Peer { uid: uid.parse().ok()?, pid: if pid == 0 { from.pid } else { pid } })
 }
 
 fn handle(state: &State, mut s: UnixStream) -> Result<()> {
@@ -115,11 +135,15 @@ fn handle(state: &State, mut s: UnixStream) -> Result<()> {
     };
     match cmd {
         "AUTH" => {
-            let verdict = check(state, &mut s, &from, service, user, uid);
+            let logins = sys::logins();
+            let verdict = check(state, &mut s, &from, &rest, &logins, service, user, uid);
             let reply = match verdict {
                 Ok(()) => {
-                    // The password goes to root login programs only, never to sudo or a user's own locker.
-                    let secret = (from.uid == 0 && is_login(service)).then(|| vault::open(uid));
+                    // The password goes to a login program at the first login only. Later the keyring is
+                    // open already, and programs of the user could wait for it at the keyring's socket.
+                    let first =
+                        from.uid == 0 && purpose(service) == Some(Purpose::Login) && !sys::logged_in(uid, &logins);
+                    let secret = first.then(|| vault::open(uid, user));
                     match secret {
                         Some(Ok(Some(p))) => format!("OK {}\n", hex(p.bytes())),
                         Some(Err(e)) => {
@@ -139,7 +163,7 @@ fn handle(state: &State, mut s: UnixStream) -> Result<()> {
             s.write_all(b"DONE\n")?;
             drop(s);
             set_misses(uid, 0);
-            learn(uid, user, rest)?;
+            learn(uid, user, rest.first().copied())?;
         }
         _ => {}
     }
@@ -159,12 +183,31 @@ fn take(m: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
     }
 }
 
-fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &str, uid: u32) -> Result<(), Refusal> {
-    if from.uid != 0 && from.uid != uid {
+#[allow(clippy::too_many_arguments)]
+fn check(
+    state: &State,
+    s: &mut UnixStream,
+    from: &Peer,
+    rest: &[&str],
+    logins: &[sys::Login],
+    service: &str,
+    user: &str,
+    uid: u32,
+) -> Result<(), Refusal> {
+    let purpose = purpose(service).ok_or(Refusal::Disabled)?;
+    if (from.uid != 0 && from.uid != uid) || !allowed(purpose, &store::config()) {
         return Err(Refusal::Disabled);
     }
-    if !allowed(service, &store::config()) {
-        return Err(Refusal::Disabled);
+    let asker = origin(from, rest).ok_or(Refusal::Remote)?;
+    let cgroup = sys::cgroup(asker.pid);
+    let trusted = match purpose {
+        // Whoever asked gets the rights, so it has to be the person whose face is checked.
+        Purpose::Admin => asker.uid == uid && sys::sits_here(uid, &cgroup, logins),
+        Purpose::Login => !sys::in_remote_session(&cgroup, logins),
+    };
+    if !trusted {
+        eprintln!("{service}: refused to check {user} for uid {} in {}", asker.uid, cgroup.trim());
+        return Err(Refusal::Remote);
     }
     let faces = match store::faces(uid, user) {
         Ok(Some(f)) => f,
@@ -174,9 +217,6 @@ fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &s
             return Err(Refusal::Broken);
         }
     };
-    if sys::is_remote(from.pid, uid) {
-        return Err(Refusal::Remote);
-    }
     if misses(uid) >= MAX_MISMATCHES {
         return Err(Refusal::Locked);
     }
@@ -202,13 +242,13 @@ fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &s
 /// Follows password changes, so the keyring keeps opening after `passwd`.
 fn learn(uid: u32, user: &str, hexed: Option<&str>) -> Result<()> {
     let Some(new) = hexed.and_then(unhex).filter(|p| !p.is_empty()).map(vault::Secret::new) else { return Ok(()) };
-    if !vault::exists(uid) {
+    if !vault::exists(uid, user) {
         return Ok(());
     }
-    if vault::open(uid).ok().flatten().is_some_and(|old| old.bytes() == new.bytes()) {
+    if vault::open(uid, user).ok().flatten().is_some_and(|old| old.bytes() == new.bytes()) {
         return Ok(());
     }
-    vault::seal(uid, &new)?;
+    vault::seal(uid, user, &new)?;
     eprintln!("stored the new login password of {user} for the keyring");
     Ok(())
 }
@@ -273,10 +313,22 @@ mod tests {
 
     #[test]
     fn parses_requests() {
-        assert_eq!(parse("AUTH\tsudo\tbudi\n"), Some(("AUTH", "sudo", "budi", None)));
-        assert_eq!(parse("PASS\tlogin\tbudi\t6869\n"), Some(("PASS", "login", "budi", Some("6869"))));
-        for bad in ["", "AUTH\tsudo\n", "AUTH\tsudo\t\n", "A\tb\tc\td\te\n"] {
+        assert_eq!(parse("AUTH\tsudo\tbudi\t1000\t0\n"), Some(("AUTH", "sudo", "budi", vec!["1000", "0"])));
+        assert_eq!(parse("PASS\tlogin\tbudi\t6869\n"), Some(("PASS", "login", "budi", vec!["6869"])));
+        for bad in ["", "AUTH\tsudo\n", "AUTH\tsudo\t\n", "A\tb\tc\td\te\tf\n"] {
             assert_eq!(parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_root_may_say_who_asked() {
+        let who = |uid, rest: &[&str]| origin(&Peer { pid: 50, uid }, rest).map(|p| (p.uid, p.pid));
+        assert_eq!(who(0, &["1000", "0"]), Some((1000, 50)));
+        assert_eq!(who(0, &["1001", "77"]), Some((1001, 77)));
+        assert_eq!(who(1001, &["1000", "77"]), Some((1001, 50)));
+        // A module that does not say, or says nonsense, gets no face check.
+        for rest in [&[][..], &["1000"], &["1000", "-1"], &["x", "0"], &["-1", "0"]] {
+            assert_eq!(who(0, rest), None, "{rest:?}");
         }
     }
 

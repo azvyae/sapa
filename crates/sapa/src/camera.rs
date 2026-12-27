@@ -4,7 +4,7 @@
 //! nothing here relies on state surviving: every session looks the camera up by
 //! identity, writes the setting, and the caller checks real frames.
 
-use crate::msxu::{Control, MODE_OFF};
+use crate::msxu::{Control, MODE_OFF, MODE_SUBTRACTED};
 use crate::usb::{self, Node};
 use crate::v4l2::{fourcc_name, Device, Format, FourCc, Gray, Stream, IR_FORMATS};
 use anyhow::{anyhow, bail, Context, Result};
@@ -31,6 +31,12 @@ pub struct Profile {
     pub pid: String,
     pub serial: String,
     pub port: String,
+    /// See `Node::place`. Empty in profiles from version 0.1.
+    #[serde(default)]
+    pub place: String,
+    /// Built into the laptop. A camera in another port is then never accepted.
+    #[serde(default)]
+    pub fixed: bool,
     pub interface: u8,
     pub index: u32,
     pub format: String,
@@ -53,13 +59,41 @@ impl Profile {
     }
 
     /// Picks the saved camera from the current nodes. A different camera is never returned.
+    ///
+    /// USB IDs and serial numbers are whatever a device claims, so a gadget can copy them.
+    /// Its port it cannot choose, and it cannot sit inside the case.
     pub fn resolve(&self, nodes: &[Node]) -> Option<Node> {
+        let same = |n: &&Node| {
+            n.vid == self.vid && n.pid == self.pid && n.interface == self.interface && n.index == self.index
+        };
         nodes
             .iter()
-            .filter(|n| n.vid == self.vid && n.pid == self.pid && n.interface == self.interface)
-            .filter(|n| n.index == self.index)
-            .max_by_key(|n| (n.serial == self.serial, n.port == self.port))
+            .filter(same)
+            .find(|n| {
+                !self.place.is_empty() && n.place == self.place && n.serial == self.serial && n.fixed >= self.fixed
+            })
             .cloned()
+    }
+
+    /// Adds the place to a profile saved by version 0.1, which knew only the bus position.
+    pub fn migrate(&mut self, nodes: &[Node]) -> bool {
+        if !self.place.is_empty() {
+            return false;
+        }
+        let old = |n: &&Node| {
+            n.port == self.port
+                && n.serial == self.serial
+                && (&n.vid, &n.pid, n.interface, n.index) == (&self.vid, &self.pid, self.interface, self.index)
+        };
+        let Some(n) = nodes.iter().find(old) else { return false };
+        (self.place, self.fixed) = (n.place.clone(), n.fixed);
+        true
+    }
+
+    /// Whether a face on a screen can be told from a real one: with a blinking light by
+    /// comparing frames, and in the subtracting mode by the camera itself.
+    pub fn refuses_screens(&self) -> bool {
+        self.pattern == Pattern::Alternating || self.mode == Some(MODE_SUBTRACTED)
     }
 }
 
@@ -87,7 +121,17 @@ fn pick_format(formats: &[Format], hello: bool) -> Option<(FourCc, u32, u32)> {
     Some((f.fourcc, w, h))
 }
 
-pub fn candidates() -> Vec<Candidate> {
+/// Infrared cameras worth trying. A plugged-in camera is offered only when the laptop has
+/// none of its own, or on request: it could be a gadget that plays a recording.
+pub fn candidates(external: bool) -> Vec<Candidate> {
+    let mut all = infrared();
+    if !external && all.iter().any(|c| c.node.fixed) {
+        all.retain(|c| c.node.fixed);
+    }
+    all
+}
+
+fn infrared() -> Vec<Candidate> {
     let mut out: Vec<Candidate> = usb::nodes()
         .into_iter()
         .filter_map(|node| {
@@ -100,7 +144,7 @@ pub fn candidates() -> Vec<Candidate> {
             Some(Candidate { node, fourcc, width, height, hello })
         })
         .collect();
-    out.sort_by_key(|c| (!c.hello, !IR_FORMATS.contains(&c.fourcc)));
+    out.sort_by_key(|c| (!c.node.fixed, !c.hello, !IR_FORMATS.contains(&c.fourcc)));
     out
 }
 
@@ -234,19 +278,24 @@ impl Candidate {
 mod tests {
     use super::*;
 
-    fn node(vid: &str, interface: u8, index: u32, port: &str, dev: &str) -> Node {
+    fn node(vid: &str, interface: u8, index: u32, place: &str, dev: &str) -> Node {
         Node {
             dev: dev.into(),
             name: "cam".into(),
             vid: vid.into(),
             pid: "181d".into(),
             serial: "0001".into(),
-            port: port.into(),
+            port: "3-6".into(),
+            place: place.into(),
+            fixed: place == INSIDE,
             interface,
             index,
             units: vec![],
         }
     }
+
+    const INSIDE: &str = "0000:00:14.0/480/6";
+    const OUTSIDE: &str = "0000:00:14.0/480/8.2";
 
     fn profile() -> Profile {
         Profile {
@@ -255,6 +304,8 @@ mod tests {
             pid: "181d".into(),
             serial: "0001".into(),
             port: "3-6".into(),
+            place: INSIDE.into(),
+            fixed: true,
             interface: 2,
             index: 0,
             format: "GREY".into(),
@@ -270,24 +321,42 @@ mod tests {
     fn finds_the_camera_after_video_numbers_moved() {
         // A webcam took video0 and video1, and the colour half shares the serial number.
         let nodes = [
-            node("0bda", 0, 0, "3-8.2", "/dev/video0"),
-            node("174f", 0, 0, "3-6", "/dev/video2"),
-            node("174f", 2, 0, "3-6", "/dev/video5"),
-            node("174f", 2, 1, "3-6", "/dev/video6"),
+            node("0bda", 0, 0, OUTSIDE, "/dev/video0"),
+            node("174f", 0, 0, INSIDE, "/dev/video2"),
+            node("174f", 2, 0, INSIDE, "/dev/video5"),
+            node("174f", 2, 1, INSIDE, "/dev/video6"),
         ];
         assert_eq!(profile().resolve(&nodes).unwrap().dev.to_str(), Some("/dev/video5"));
     }
 
     #[test]
-    fn never_falls_back_to_another_camera() {
-        let nodes = [node("0bda", 2, 0, "3-6", "/dev/video0"), node("174f", 0, 0, "3-6", "/dev/video2")];
-        assert!(profile().resolve(&nodes).is_none());
+    fn never_accepts_a_copy_of_the_camera() {
+        // Same IDs, serial number and layout, but plugged in from outside.
+        assert!(profile().resolve(&[node("174f", 2, 0, OUTSIDE, "/dev/video0")]).is_none());
+        // On the same port number, but not inside the case.
+        let copy = Node { fixed: false, ..node("174f", 2, 0, INSIDE, "/dev/video0") };
+        assert!(profile().resolve(&[copy]).is_none());
+        let other = Node { serial: "0002".into(), ..node("174f", 2, 0, INSIDE, "/dev/video0") };
+        assert!(profile().resolve(&[other]).is_none());
+        assert!(profile().resolve(&[node("0bda", 2, 0, INSIDE, "/dev/video0")]).is_none());
     }
 
     #[test]
-    fn prefers_the_same_port_among_twins() {
-        let nodes = [node("174f", 2, 0, "1-1", "/dev/video0"), node("174f", 2, 0, "3-6", "/dev/video4")];
-        assert_eq!(profile().resolve(&nodes).unwrap().port, "3-6");
+    fn takes_over_a_profile_from_version_0_1() {
+        let mut old = serde_json::to_value(profile()).unwrap();
+        old.as_object_mut().unwrap().retain(|k, _| k != "place" && k != "fixed");
+        let mut p: Profile = serde_json::from_value(old).unwrap();
+        let nodes = [node("174f", 2, 0, INSIDE, "/dev/video2")];
+        assert!(p.resolve(&nodes).is_none());
+        assert!(p.migrate(&nodes) && !p.migrate(&nodes));
+        assert_eq!(p, profile());
+    }
+
+    #[test]
+    fn knows_which_cameras_can_refuse_screens() {
+        let with = |mode, pattern| Profile { mode, pattern, ..profile() }.refuses_screens();
+        assert!(with(Some(2), Pattern::Alternating) && with(Some(4), Pattern::Steady));
+        assert!(!with(None, Pattern::Steady) && !with(Some(1), Pattern::Steady));
     }
 
     #[test]
