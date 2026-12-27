@@ -208,7 +208,7 @@ class Window(Adw.ApplicationWindow):
         self.switches = {}
         for key, title, sub in (
             ("login", "Login and lock screen", "Also opens the keyring when the password is stored"),
-            ("admin", "Administrator rights", "sudo, installing software, system settings. Programs you run can ask for this too"),
+            ("admin", "Administrator rights", "sudo, app installs and settings, also for programs you run"),
         ):
             row = Adw.SwitchRow(title=title, subtitle=sub)
             row.connect("notify::active", self._config_changed)
