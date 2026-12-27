@@ -20,7 +20,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 const RUN: &str = "/run/sapa";
@@ -129,6 +129,8 @@ fn handle(state: &State, mut s: UnixStream) -> Result<()> {
                         _ => "OK -\n".into(),
                     }
                 }
+                // Nobody is left to read an answer.
+                Err(Refusal::Cancelled) => return Ok(()),
                 Err(r) => format!("NO {}\n", r.code()),
             };
             s.write_all(reply.as_bytes())?;
@@ -142,6 +144,19 @@ fn handle(state: &State, mut s: UnixStream) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// A login screen that restarts asks again before its last scan has noticed and stopped.
+fn take(m: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    let end = Instant::now() + Duration::from_millis(1500);
+    loop {
+        match m.try_lock() {
+            Ok(g) => return Some(g),
+            Err(TryLockError::Poisoned(p)) => return Some(p.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() > end => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(30)),
+        }
+    }
 }
 
 fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &str, uid: u32) -> Result<(), Refusal> {
@@ -165,11 +180,7 @@ fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &s
     if misses(uid) >= MAX_MISMATCHES {
         return Err(Refusal::Locked);
     }
-    let _guard = match state.camera.try_lock() {
-        Ok(g) => g,
-        Err(TryLockError::Poisoned(p)) => p.into_inner(),
-        Err(TryLockError::WouldBlock) => return Err(Refusal::CameraBusy),
-    };
+    let _guard = take(&state.camera).ok_or(Refusal::CameraBusy)?;
     let _ = s.write_all(b"WAIT\n");
     let watch = s.try_clone().map_err(|_| Refusal::Broken)?;
     match recognise(|| state.vision(), &faces, &|| hung_up(&watch)) {
@@ -267,6 +278,18 @@ mod tests {
         for bad in ["", "AUTH\tsudo\n", "AUTH\tsudo\t\n", "A\tb\tc\td\te\n"] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn waits_for_a_scan_that_is_ending() {
+        let m = Mutex::new(());
+        std::thread::scope(|s| {
+            let g = m.lock().unwrap();
+            let t = s.spawn(|| take(&m).is_some());
+            std::thread::sleep(Duration::from_millis(100));
+            drop(g);
+            assert!(t.join().unwrap());
+        });
     }
 
     #[test]

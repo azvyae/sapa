@@ -6,7 +6,7 @@ Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb`, 
 
 ![The setup app: start page, learning a face, and settings](docs/app.png)
 
-- **Everywhere you type your password:** first login after boot, lock screen, `sudo`, `su`, installing apps and snaps, system settings.
+- **Everywhere you type your password:** first login after boot, lock screen, `sudo`, installing apps and snaps, system settings.
 - **Opens your keyring:** Chrome and other apps do not ask for a password after a face login.
 - **Survives reboots and suspend:** the infrared light is switched on again for every single scan, and checked in the picture.
 - **Works in the dark**, and offline. Nothing leaves the laptop, no pictures are saved.

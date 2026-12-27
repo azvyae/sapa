@@ -207,7 +207,7 @@ class Window(Adw.ApplicationWindow):
         self.switches = {}
         for key, title, sub in (
             ("login", "Login and lock screen", "Also opens the keyring when the password is stored"),
-            ("sudo", "Terminal", "sudo and su"),
+            ("sudo", "Terminal", "sudo commands"),
             ("apps", "Apps", "Installing software, changing system settings"),
         ):
             row = Adw.SwitchRow(title=title, subtitle=sub)
