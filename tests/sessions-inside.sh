@@ -3,7 +3,7 @@
 set -euo pipefail
 fail() {
     echo "FAILED: $*" >&2
-    head -50 /run/systemd/sessions/* 2>/dev/null | grep -aE '==>|^(UID|CLASS|REMOTE|ACTIVE|STATE|SEAT|TTY)=' || true
+    find /run/systemd/sessions -type f -exec head -50 {} + 2>/dev/null | grep -aE '==>|^(UID|CLASS|REMOTE|ACTIVE|STATE|SEAT|TTY)=' || true
     journalctl -u sapa -n 20 --no-pager -o cat || true
     exit 1
 }
@@ -35,42 +35,53 @@ console_login() {
     systemd-run -q --unit=console -p PAMName=login -p User=budi -p TTYPath=/dev/tty9 -p StandardInput=tty -p StandardOutput=journal bash /tmp/shell.sh
     chvt 9 || true
     for _ in $(seq 50); do
-        grep -lqs '^SEAT=seat0' /run/systemd/sessions/* && grep -hs -A30 "^UID=$budi" $(grep -ls '^SEAT=seat0' /run/systemd/sessions/*) | grep -q '^ACTIVE=1' && return
+        # Regular files only: older systemd keeps pipes here, and reading one would hang.
+        for f in $(find /run/systemd/sessions -type f); do
+            grep -qs '^SEAT=seat0' "$f" && grep -qs "^UID=$budi$" "$f" && grep -qs '^ACTIVE=1' "$f" && return
+        done
         sleep 0.1
     done
     fail "no active console session"
 }
 at_console() { echo "$1" > /tmp/run; timeout 20 cat /tmp/said || true; }
 
-# There is no camera here, so an accepted request says "Look at the camera" and then gives up.
+# The service writes down every decision. There is no camera here, so a request it accepts
+# ends as "not recognised", and one it refuses as "refused to check".
 asks='sudo -kS -p "" true'
 via_manager="systemd-run --user --pipe --wait -q $asks"
-yes() { [[ $2 == *"Look at the camera"* ]] || fail "$1 should get a face check, got: $2"; echo "ok: $1 gets a face check"; }
-no() { [[ $2 != *"Look at the camera"* && $2 == *"Your face counts only"* ]] || fail "$1 must not get a face check, got: $2"; echo "ok: $1 gets none"; }
-quick() { local t=$SECONDS; "$@"; [ $((SECONDS - t)) -le 5 ] || fail "took $((SECONDS - t)) seconds: $*"; }
+verdict() {
+    local since t=$SECONDS
+    since=$(journalctl -u sapa -n 0 --show-cursor -q | sed -n 's/^-- cursor: //p')
+    "$@" </dev/null >/tmp/output 2>&1 || true
+    [ $((SECONDS - t)) -le 6 ] || fail "took $((SECONDS - t)) seconds: $*"
+    journalctl --sync
+    journalctl -u sapa -o cat -q ${since:+--after-cursor="$since"} | grep -aE 'refused to check budi|budi not recognised' | tail -1
+}
+yes() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"not recognised"* ]] || fail "$what should get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: checked"; }
+no() { local what=$1 v; shift; v=$(verdict "$@"); [[ $v == *"refused"* ]] || fail "$what must not get a face check, got: $v $(cat /tmp/output)"; echo "ok: $what: refused"; }
 
-no "SSH without anyone at the laptop" "$(quick over_ssh "$asks")"
-no "SSH through the user's service manager" "$(quick over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager")"
+no "SSH without anyone at the laptop" over_ssh "$asks"
+no "SSH through the user's service manager" over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager"
 
 console_login
-yes "someone at the console" "$(quick at_console "$asks")"
-yes "their desktop apps" "$(quick at_console "$via_manager")"
-no "a system service" "$(systemd-run -q --uid=budi --pipe --wait sudo -kS -p '' true </dev/null 2>&1 || true)"
+yes "someone at the console" at_console "$asks"
+yes "their desktop apps" at_console "$via_manager"
+no "a system service" systemd-run -q --uid=budi --pipe --wait sudo -kS -p '' true
 
-no "SSH while someone is at the console" "$(over_ssh "$asks")"
-no "the same through the service manager" "$(over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager")"
+no "SSH while someone is at the console" over_ssh "$asks"
+no "the same through the service manager" over_ssh "XDG_RUNTIME_DIR=/run/user/$budi $via_manager"
 
 # While an SSH login is open, not even the console counts: programs there could be steered from afar.
 su budi -c 'ssh -o StrictHostKeyChecking=no localhost sleep 60' </dev/null >/dev/null 2>&1 &
-for _ in $(seq 50); do grep -qs '^REMOTE=1' /run/systemd/sessions/* && break; sleep 0.1; done
-no "the console during an SSH login" "$(at_console "$asks")"
-pkill -u budi -x ssh; wait || true
+for _ in $(seq 50); do grep -aqs '^REMOTE=1' $(find /run/systemd/sessions -type f) && break; sleep 0.1; done
+no "the console during an SSH login" at_console "$asks"
+pkill -u budi -x ssh || true
+wait || true
 sleep 1
-yes "the console after SSH has ended" "$(at_console "$asks")"
+yes "the console after SSH has ended" at_console "$asks"
 
 # A program left behind by an SSH login.
-over_ssh "nohup sh -c 'sleep 2; $asks' > /tmp/left 2>&1 < /dev/null &" >/dev/null
-sleep 4
-no "a program left running by SSH" "$(cat /tmp/left)"
+left() { over_ssh "nohup sh -c 'sleep 2; $asks' > /dev/null 2>&1 < /dev/null &"; sleep 3; }
+no "a program left running by SSH" left
 
 echo "PASSED: sessions on $(. /etc/os-release; echo "$PRETTY_NAME")"
