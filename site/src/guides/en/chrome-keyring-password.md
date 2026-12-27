@@ -44,7 +44,7 @@ Put things back the way they were before you save new ones: remove the option ag
 
 ## When you log in with a face or finger
 
-Then nobody types a password, and Chrome is usually the first app to notice. Type the password once after starting the computer, or use a tool that opens the keyring for you. Sapa can do that after a face login on Ubuntu, Debian and Fedora. [How it works](/en/how-it-works) explains where the password is kept meanwhile.
+Then nobody types a password, and Chrome is usually the first app to notice. Type the password once after starting the computer, or use a tool that opens the keyring for you. Sapa can do that after a face login on Ubuntu, Debian, Fedora and Arch. [How it works](/en/how-it-works) explains where the password is kept meanwhile.
 
 ## Questions
 

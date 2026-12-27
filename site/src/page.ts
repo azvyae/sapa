@@ -172,7 +172,7 @@ export function corePage(key: PageKey, lang: Lang, asset: Asset, version: string
             description,
             url: ORIGIN + path,
             applicationCategory: "SecurityApplication",
-            operatingSystem: "Ubuntu 24.04+, Debian 13+, Fedora 44+, Red Hat Enterprise Linux 10",
+            operatingSystem: "Ubuntu 24.04+, Debian 13+, Fedora 44+, Red Hat Enterprise Linux 10, Arch Linux",
             softwareVersion: version,
             license: "https://opensource.org/license/mit",
             isAccessibleForFree: true,

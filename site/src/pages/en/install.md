@@ -12,9 +12,9 @@ Prefer the terminal? The order is `sudo sapa scan`, `sudo sapa add`, `sudo sapa 
 
 - A laptop with a Windows Hello infrared camera connected over USB. See the [list of laptops](/en/laptops).
 - A 64-bit Intel or AMD processor.
-- Ubuntu 24.04, Debian 13, Fedora 44 or Red Hat Enterprise Linux 10, or anything newer.
+- Ubuntu 24.04, Debian 13, Fedora 44 or Red Hat Enterprise Linux 10, or anything newer. Arch Linux works too.
 
-On Fedora and Red Hat we tested the login screen, consoles, `sudo`, admin prompts, the keyring and SELinux, but not yet with a real camera. If you try it, please [tell us how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml).
+On Fedora, Red Hat and Arch we tested logins, `sudo`, admin prompts and the keyring, but not yet with a real camera. If you try it, please [tell us how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml).
 
 ## Check your download
 
@@ -24,7 +24,7 @@ Every release carries proof that GitHub built it from the public code. With the 
 gh attestation verify sapa_*_amd64.deb --repo azvyae/sapa
 ```
 
-On Fedora, use `sapa-*.x86_64.rpm` instead. The `.rpm` has no GPG signature, and `dnf` will tell you so.
+On Fedora and Arch, use the name of the package you downloaded. The `.rpm` has no GPG signature, and `dnf` will tell you so.
 
 ## Update
 
@@ -48,6 +48,12 @@ Remove it from Fedora or Red Hat:
 
 ```sh
 sudo dnf remove sapa
+```
+
+Remove it from Arch:
+
+```sh
+sudo pacman -R sapa
 ```
 
 Your login settings go back to how they were. Your face data and the stored password are deleted too.

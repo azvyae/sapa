@@ -17,7 +17,7 @@ sudo dnf install ./sapa-*.x86_64.rpm
 
 Open **Sapa** from the app menu. It searches for the camera, learns your face, tests it, and only then changes your login. The same file works on Red Hat Enterprise Linux 10, AlmaLinux 10 and Rocky Linux 10.
 
-Two honest notes. `dnf` will say that the package has no GPG signature. You can check where it came from with `gh attestation verify sapa-*.x86_64.rpm --repo azvyae/sapa`. And we tested the login screen, consoles, `sudo`, app prompts and the keyring on Fedora without a real camera. If you try it on a laptop, [tell us how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml).
+`dnf` will say that the package has no GPG signature. You can check where it came from with `gh attestation verify sapa-*.x86_64.rpm --repo azvyae/sapa`. We tested the login screen, consoles, `sudo`, app prompts and the keyring on Fedora without a real camera. If you try it on a laptop, [tell us how it went](https://github.com/azvyae/sapa/issues/new?template=device.yml).
 
 ## Why face unlock often fails on Fedora
 
