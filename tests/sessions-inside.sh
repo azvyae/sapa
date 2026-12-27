@@ -5,6 +5,7 @@ fail() {
     echo "FAILED: $*" >&2
     find /run/systemd/sessions -type f -exec head -50 {} + 2>/dev/null | grep -aE '==>|^(UID|CLASS|REMOTE|ACTIVE|STATE|SEAT|TTY)=' || true
     journalctl -u sapa -n 20 --no-pager -o cat || true
+    echo '-- everything else'; journalctl -n 60 --no-pager -o cat | grep -av '^sapa' || true
     exit 1
 }
 systemctl --version | head -1
@@ -21,7 +22,7 @@ SUDO_UID=$budi sapa on
 
 su budi -c 'mkdir -m700 ~/.ssh && ssh-keygen -qt ed25519 -N "" -f ~/.ssh/id_ed25519 && cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys'
 mkdir -p /run/sshd && systemctl restart $ssh 2>/dev/null || systemctl start $ssh.service
-over_ssh() { su budi -c "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR localhost $(printf %q "$1")" </dev/null 2>&1 || true; }
+over_ssh() { su budi -c "ssh -o StrictHostKeyChecking=no -o LogLevel=VERBOSE localhost $(printf %q "$1")" </dev/null 2>&1 || true; }
 
 # A console login whose shell runs what is written to a pipe.
 mkfifo -m666 /tmp/run /tmp/said
