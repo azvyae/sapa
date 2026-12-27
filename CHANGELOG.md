@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+**Now also for Fedora and Red Hat.** There is an `.rpm` for Fedora 44 and 45, Red Hat Enterprise Linux 10 and its relatives such as AlmaLinux 10, beside the `.deb`.
+
+- The login settings are changed through `authselect`, in a profile of its own that follows updates of the original. Turning face unlock off brings the old profile back. Files that were edited by hand are left alone.
+- Where a smart card or a security key is required at every login, a face does not replace it.
+- SELinux stays on. The package brings rules that let login screens, text consoles and app prompts reach the Sapa service, and nothing else.
+- The Plasma login manager is recognised as a login screen.
+
+No camera has been tried on Fedora or Red Hat yet. Login screen, console, `sudo`, app prompts, keyring and SELinux were tested without one, so [reports](https://github.com/azvyae/sapa/issues/new?template=device.yml) are very welcome.
+
 ## 1.0.0
 
 **Update if you use 0.1.0.** Two independent security audits of 0.1.0 found that a face check could be used by someone other than the person in front of the camera. A third one checked the fixes, and what it found is fixed as well.

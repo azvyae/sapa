@@ -9,18 +9,18 @@ fail() {
 }
 systemctl --version | head -1
 
-dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null
+if command -v dpkg >/dev/null; then admins=sudo ssh=ssh; dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null; else admins=wheel ssh=sshd; dnf install -yq --disablerepo='*' /src/dist/sapa-*.x86_64.rpm; fi
 useradd -m -s /bin/bash budi
 echo 'budi:right horse' | chpasswd
-usermod -aG sudo budi
-pam-auth-update --enable sapa sapa-password
+usermod -aG $admins budi
 systemctl is-active --quiet sapa.socket || fail "socket not running"
 budi=$(id -u budi)
 install -d -m700 /var/lib/sapa/faces
 python3 -c "import json; json.dump({'user': 'budi', 'looks': [{'label': 'x', 'created': 1, 'samples': [json.load(open('/src/crates/sapa/tests/fixtures/face.opencv.json'))]}]}, open('/var/lib/sapa/faces/$budi.json', 'w'))"
+SUDO_UID=$budi sapa on
 
 su budi -c 'mkdir -m700 ~/.ssh && ssh-keygen -qt ed25519 -N "" -f ~/.ssh/id_ed25519 && cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys'
-mkdir -p /run/sshd && systemctl restart ssh 2>/dev/null || systemctl start ssh.service
+mkdir -p /run/sshd && systemctl restart $ssh 2>/dev/null || systemctl start $ssh.service
 over_ssh() { su budi -c "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR localhost $(printf %q "$1")" </dev/null 2>&1 || true; }
 
 # A console login whose shell runs what is written to a pipe.

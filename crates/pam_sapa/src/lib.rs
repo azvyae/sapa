@@ -61,6 +61,10 @@ unsafe extern "C" {
 
 /// Set once a face was accepted, so our own keyring password is not learned back.
 const BY_FACE: &CStr = c"sapa_by_face";
+/// Set once a face check ended without a yes.
+const NOT_BY_FACE: &CStr = c"sapa_not_by_face";
+/// The password that was typed, until the login turns out to have worked.
+const TYPED: &CStr = c"sapa_typed";
 
 struct Pam(*mut Handle);
 
@@ -91,6 +95,41 @@ impl Pam {
         }
     }
 
+    fn mark(&self, name: &'static CStr) {
+        // SAFETY: the marker is a static string and needs no cleanup.
+        unsafe { pam_set_data(self.0, name.as_ptr(), name.as_ptr() as *mut c_void, None) };
+    }
+
+    fn data(&self, name: &CStr) -> Option<*const c_void> {
+        let mut p: *const c_void = std::ptr::null();
+        // SAFETY: valid out-pointer.
+        (unsafe { pam_get_data(self.0, name.as_ptr(), &mut p) } == PAM_SUCCESS && !p.is_null()).then_some(p)
+    }
+
+    fn marked(&self, name: &CStr) -> bool {
+        self.data(name).is_some()
+    }
+
+    /// Keeps the typed password inside libpam, which wipes it at the end or when it is replaced.
+    fn keep(&self, secret: Option<Vec<u8>>) {
+        let p = secret.map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)));
+        // SAFETY: `forget` takes the box back exactly once. If libpam did not take it, we do.
+        unsafe {
+            if pam_set_data(self.0, TYPED.as_ptr(), p as *mut c_void, Some(forget)) != PAM_SUCCESS {
+                forget(self.0, p as *mut c_void, 0);
+            }
+        }
+    }
+
+    /// Forgets how an earlier attempt with the same handle ended.
+    fn start_over(&self) {
+        self.keep(None);
+        for name in [BY_FACE, NOT_BY_FACE] {
+            // SAFETY: an empty entry without cleanup.
+            unsafe { pam_set_data(self.0, name.as_ptr(), std::ptr::null_mut(), None) };
+        }
+    }
+
     fn say(&self, flags: c_int, text: &str) {
         if flags & PAM_SILENT != 0 {
             return;
@@ -113,6 +152,14 @@ impl Pam {
                 libc::free(r as *mut c_void);
             }
         }
+    }
+}
+
+/// # Safety
+/// `data` is null or comes from `Pam::keep`.
+unsafe extern "C" fn forget(_: *mut Handle, data: *mut c_void, _: c_int) {
+    if !data.is_null() {
+        wipe(&mut unsafe { Box::from_raw(data as *mut Vec<u8>) });
     }
 }
 
@@ -230,8 +277,7 @@ fn face(pam: &Pam, flags: c_int) -> Option<()> {
                         wipe(&mut b);
                     }
                 }
-                // SAFETY: the marker is a static string and needs no cleanup.
-                unsafe { pam_set_data(pam.0, BY_FACE.as_ptr(), BY_FACE.as_ptr() as *mut c_void, None) };
+                pam.mark(BY_FACE);
                 // SAFETY: overwriting with ASCII zeros keeps the string valid.
                 wipe(unsafe { line.as_bytes_mut() });
                 return Some(());
@@ -247,38 +293,76 @@ fn face(pam: &Pam, flags: c_int) -> Option<()> {
     None
 }
 
-/// Reports an accepted password, which lifts a lockout and keeps the keyring password current.
-fn password_accepted(pam: &Pam) -> Option<()> {
-    let mut p: *const c_void = std::ptr::null();
-    // SAFETY: valid out-pointer.
-    if unsafe { pam_get_data(pam.0, BY_FACE.as_ptr(), &mut p) } == PAM_SUCCESS && !p.is_null() {
-        return None;
-    }
+/// Tells the service that the user got in without a face. That lifts a lockout, and the password
+/// keeps the keyring opening after it was changed.
+fn report(pam: &Pam, secret: Option<&[u8]>) -> Option<()> {
     // SAFETY: always succeeds.
-    if unsafe { libc::geteuid() } != 0 {
+    if pam.marked(BY_FACE) || unsafe { libc::geteuid() } != 0 {
         return None;
     }
     let (user, service) = (pam.user()?, pam.text(PAM_SERVICE)?);
-    let mut secret = pam.text(PAM_AUTHTOK)?.into_bytes();
-    if field(&user) && field(&service) && !secret.is_empty() && secret.len() < 2048 {
-        let mut line = format!("PASS\t{service}\t{user}\t").into_bytes();
-        for b in &secret {
+    if !field(&user) || !field(&service) {
+        return None;
+    }
+    let mut line = format!("PASS\t{service}\t{user}").into_bytes();
+    if let Some(secret) = secret.filter(|s| !s.is_empty() && s.len() < 2048) {
+        line.push(b'\t');
+        for b in secret {
             line.extend_from_slice(format!("{b:02x}").as_bytes());
         }
-        line.push(b'\n');
-        if let Some(mut s) = connect(1) {
-            let _ = s.write_all(&line);
-            let _ = BufReader::new(s).read_line(&mut String::new());
-        }
-        wipe(&mut line);
     }
+    line.push(b'\n');
+    if let Some(mut s) = connect(1) {
+        let _ = s.write_all(&line);
+        let _ = BufReader::new(s).read_line(&mut String::new());
+    }
+    wipe(&mut line);
+    Some(())
+}
+
+/// For places that are reached only with a correct password.
+fn password_accepted(pam: &Pam) -> Option<()> {
+    let mut secret = pam.bytes(PAM_AUTHTOK)?;
+    report(pam, Some(&secret));
     wipe(&mut secret);
     Some(())
 }
 
-fn wants_password_mode(argc: c_int, argv: *const *const c_char) -> bool {
+/// The account stage: the program goes on only after a login went through.
+///
+/// Some programs run it without any login, cron for one. So it counts only where a face check came
+/// first and did not succeed.
+fn let_in_otherwise(pam: &Pam) -> Option<()> {
+    if !pam.marked(NOT_BY_FACE) {
+        return None;
+    }
+    // SAFETY: the entry was made by `keep` and stays until it is replaced below.
+    let typed = pam.data(TYPED).map(|p| unsafe { &*(p as *const Vec<u8>) });
+    report(pam, typed.map(Vec::as_slice));
+    pam.keep(None);
+    Some(())
+}
+
+/// What this line in the login settings is for.
+#[derive(Debug, PartialEq)]
+enum Job {
+    CheckFace,
+    /// Runs only after a correct password.
+    PasswordAccepted,
+    /// Runs after any password, right or wrong. The account stage follows if it was right.
+    PasswordTyped,
+}
+
+fn job(argc: c_int, argv: *const *const c_char) -> Job {
     // SAFETY: libpam passes `argc` valid C strings.
-    (0..argc.max(0) as usize).any(|i| unsafe { CStr::from_ptr(*argv.add(i)) }.to_bytes() == b"password-accepted")
+    let has = |w: &[u8]| (0..argc.max(0) as usize).any(|i| unsafe { CStr::from_ptr(*argv.add(i)) }.to_bytes() == w);
+    if has(b"password-accepted") {
+        Job::PasswordAccepted
+    } else if has(b"password-typed") {
+        Job::PasswordTyped
+    } else {
+        Job::CheckFace
+    }
 }
 
 /// # Safety
@@ -292,13 +376,23 @@ pub unsafe extern "C" fn pam_sm_authenticate(
 ) -> c_int {
     catch_unwind(|| {
         let pam = Pam(h);
-        if wants_password_mode(argc, argv) {
-            password_accepted(&pam);
-            return PAM_IGNORE;
+        match job(argc, argv) {
+            Job::PasswordAccepted => {
+                password_accepted(&pam);
+                return PAM_IGNORE;
+            }
+            Job::PasswordTyped => {
+                if pam.marked(NOT_BY_FACE) {
+                    pam.keep(pam.bytes(PAM_AUTHTOK));
+                }
+                return PAM_IGNORE;
+            }
+            Job::CheckFace => pam.start_over(),
         }
         if face(&pam, flags).is_some() {
             PAM_SUCCESS
         } else {
+            pam.mark(NOT_BY_FACE);
             PAM_IGNORE
         }
     })
@@ -312,7 +406,18 @@ pub unsafe extern "C" fn pam_sm_setcred(_: *mut Handle, _: c_int, _: c_int, _: *
     PAM_SUCCESS
 }
 
-/// Runs after a password change went through.
+/// # Safety
+/// Called by libpam with a valid handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pam_sm_acct_mgmt(h: *mut Handle, _: c_int, _: c_int, _: *const *const c_char) -> c_int {
+    catch_unwind(|| {
+        let_in_otherwise(&Pam(h));
+        PAM_IGNORE
+    })
+    .unwrap_or(PAM_IGNORE)
+}
+
+/// Runs when a new password is about to be written, or just was.
 ///
 /// # Safety
 /// Called by libpam with a valid handle.

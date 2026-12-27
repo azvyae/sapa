@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      deb: ${{ steps.deb.outputs.artifact-id }}
+      packages: ${{ steps.packages.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,15 +54,16 @@ jobs:
             ~/.cargo/registry
             target
           key: package-${{ hashFiles('Cargo.lock') }}
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev rpm
       - run: scripts/fetch-models.sh
       - run: cargo build --locked --release
       - run: scripts/build-deb.sh
-      - id: deb
+      - run: scripts/build-rpm.sh
+      - id: packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: deb
-          path: dist/*.deb
+          name: packages
+          path: dist/*
 
   install:
     needs: package
@@ -72,15 +73,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13"]
-        part: [auth, origin, settings, timeout, keyring, removal]
+        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10"]
+        part: [auth, origin, settings, profile, timeout, keyring, removal]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.deb }}
+          artifact-ids: ${{ needs.package.outputs.packages }}
           path: dist
           merge-multiple: true
       - run: docker build -q --target base -t sapa-test --build-arg BASE=${{ matrix.base }} tests
@@ -95,18 +96,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13"]
+        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:44", "fedora:45", "almalinux:10"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.deb }}
+          artifact-ids: ${{ needs.package.outputs.packages }}
           path: dist
           merge-multiple: true
       - run: docker build -q -t sapa-test --build-arg BASE=${{ matrix.base }} tests
       - run: tests/sessions.sh sapa-test
+
+  # SELinux exists only on a real kernel, so this one is a whole Fedora.
+  selinux:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.packages }}
+          path: dist
+          merge-multiple: true
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils >/dev/null
+          sudo chmod 666 /dev/kvm
+          curl -fsSL --retry 3 -o fedora.qcow2 https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+          echo "50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0  fedora.qcow2" | sha256sum -c
+      - run: timeout 600 tests/selinux.sh fedora.qcow2
 
   app:
     runs-on: ubuntu-24.04
@@ -139,7 +162,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [check, package, install, sessions, app, site]
+    needs: [check, package, install, sessions, selinux, app, site]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,16 +171,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.package.outputs.deb }}
+          artifact-ids: ${{ needs.package.outputs.packages }}
           path: dist
           merge-multiple: true
       - run: |
           test -f "dist/sapa_${GITHUB_REF_NAME#v}_amd64.deb"
-          (cd dist && sha256sum ./*.deb > SHA256SUMS)
+          test -f "dist/sapa-${GITHUB_REF_NAME#v}-1.x86_64.rpm"
+          (cd dist && sha256sum ./*.deb ./*.rpm > SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*.deb
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS --verify-tag --title "Sapa ${GITHUB_REF_NAME#v}" --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
+          subject-path: |
+            dist/*.deb
+            dist/*.rpm
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/SHA256SUMS --verify-tag --title "Sapa ${GITHUB_REF_NAME#v}" --notes "What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

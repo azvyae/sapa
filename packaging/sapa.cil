@@ -1,0 +1,24 @@
+; Lets login programs reach the Sapa service on systems with SELinux.
+; They need nothing else: the service opens the camera, not they.
+(type sapa_run_t)
+(roletype object_r sapa_run_t)
+(typeattributeset file_type (sapa_run_t))
+(typeattributeset pidfile (sapa_run_t))
+(filecon "/run/sapa(/.*)?" any (system_u object_r sapa_run_t ((s0) (s0))))
+; The service runs in a sandbox that systemd builds, with this folder mounted into it.
+(allow init_t sapa_run_t (dir (mounton)))
+
+(typeattribute sapa_asker)
+; GDM, SDDM, LightDM and their lock screens
+(optional sapa_xdm (typeattributeset sapa_asker (xdm_t)))
+; Text consoles
+(optional sapa_console (typeattributeset sapa_asker (local_login_t)))
+; App prompts
+(optional sapa_polkit (typeattributeset sapa_asker (policykit_auth_t)))
+; sudo of accounts that SELinux confines. Ordinary accounts are not confined.
+(optional sapa_staff (typeattributeset sapa_asker (staff_sudo_t)))
+(optional sapa_sysadm (typeattributeset sapa_asker (sysadm_sudo_t)))
+
+(allow sapa_asker sapa_run_t (dir (getattr search open)))
+(allow sapa_asker sapa_run_t (sock_file (getattr write open append)))
+(allow sapa_asker unconfined_service_t (unix_stream_socket (connectto)))
