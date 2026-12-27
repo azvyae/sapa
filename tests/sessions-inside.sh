@@ -14,6 +14,9 @@ if command -v dpkg >/dev/null; then admins=sudo ssh=ssh; dpkg -i /src/dist/sapa_
 useradd -m -s /bin/bash budi
 echo 'budi:right horse' | chpasswd
 usermod -aG $admins budi
+# Red Hat keeps this file at mode 000 and reads it by capability. On an Ubuntu host, AppArmor's rules
+# for unix_chkpwd reach into this container and forbid that, so here the owner may simply read it.
+[ "$(stat -c %a /etc/shadow)" != 0 ] || chmod 400 /etc/shadow
 systemctl is-active --quiet sapa.socket || fail "socket not running"
 budi=$(id -u budi)
 install -d -m700 /var/lib/sapa/faces
