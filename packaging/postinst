@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # Registers the profiles. They stay off until the app turns them on.
+    pam-auth-update --package
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl try-restart sapa.service || true
+    fi
+    deb-systemd-helper unmask sapa.socket >/dev/null || true
+    deb-systemd-helper enable sapa.socket >/dev/null || true
+    if [ -d /run/systemd/system ]; then
+        systemctl restart sapa.socket || true
+    fi
+    if [ -z "$2" ]; then
+        echo "Open Sapa from the app menu to set up face unlock."
+    fi
+fi

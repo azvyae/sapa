@@ -1,0 +1,14 @@
+[package]
+name = "pam_sapa"
+description = "PAM module that asks the Sapa service for a face check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"

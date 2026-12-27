@@ -1,0 +1,39 @@
+[Unit]
+Description=Sapa face unlock
+Documentation=https://github.com/azvyae/sapa
+Requires=sapa.socket
+After=sapa.socket
+
+[Service]
+ExecStart=/usr/bin/sapa daemon
+RuntimeDirectory=sapa
+RuntimeDirectoryPreserve=yes
+StateDirectory=sapa
+StateDirectoryMode=0700
+UMask=0077
+
+# The camera, the TPM and nothing else.
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-tpm rw
+DeviceAllow=/dev/tpmrm0 rw
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# A core dump would contain faces and the password.
+LimitCORE=0

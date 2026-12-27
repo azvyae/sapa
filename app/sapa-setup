@@ -1,0 +1,524 @@
+#!/usr/bin/python3
+"""Sapa setup: find the infrared camera, learn a face, switch face unlock on."""
+
+import base64
+import json
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+
+HELPER = ["pkexec", "/usr/bin/sapa", "helper"]
+
+
+class Helper:
+    """The root side, started once. Speaks one JSON object per line."""
+
+    def __init__(self, on_event, on_exit):
+        self.process = subprocess.Popen(
+            HELPER, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
+        )
+        self.on_event, self.on_exit = on_event, on_exit
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.process.stdout:
+            try:
+                GLib.idle_add(self.on_event, json.loads(line))
+            except json.JSONDecodeError:
+                pass
+        GLib.idle_add(self.on_exit, self.process.wait())
+
+    def send(self, cmd, **fields):
+        try:
+            self.process.stdin.write(json.dumps({"cmd": cmd, **fields}) + "\n")
+            self.process.stdin.flush()
+        except (BrokenPipeError, ValueError):
+            pass
+
+
+class Preview(Gtk.Overlay):
+    """Live infrared picture with a frame around the face."""
+
+    def __init__(self):
+        super().__init__(halign=Gtk.Align.CENTER, overflow=Gtk.Overflow.HIDDEN)
+        self.add_css_class("card")
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, width_request=480, height_request=270)
+        self.picture.update_property([Gtk.AccessibleProperty.LABEL], ["Infrared camera preview"])
+        self.box = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.START, can_target=False, visible=False)
+        self.box.add_css_class("face-box")
+        self.set_child(self.picture)
+        self.add_overlay(self.box)
+        self.set_clip_overlay(self.box, True)
+
+    def show_frame(self, ev):
+        w, h = ev["w"], ev["h"]
+        grey = base64.b64decode(ev["data"])
+        # Mirrored, so moving left looks like moving left.
+        grey = b"".join(grey[y * w : (y + 1) * w][::-1] for y in range(h))
+        rgb = bytearray(w * h * 3)
+        for channel in range(3):
+            rgb[channel::3] = grey
+        texture = Gdk.MemoryTexture.new(w, h, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(bytes(rgb)), w * 3)
+        self.picture.set_paintable(texture)
+        self._mark(w, h, ev.get("face"))
+
+    def _mark(self, w, h, face):
+        width, height = self.picture.get_width(), self.picture.get_height()
+        self.box.set_visible(bool(face) and width > 0)
+        if not self.box.get_visible():
+            return
+        scale = max(width / w, height / h)
+        x, y, fw, fh = face
+        self.box.set_margin_start(max(0, int((w - x - fw) * scale + (width - w * scale) / 2)))
+        self.box.set_margin_top(max(0, int(y * scale + (height - h * scale) / 2)))
+        self.box.set_size_request(int(fw * scale), int(fh * scale))
+
+
+def page(child, title, tag):
+    view = Adw.ToolbarView()
+    view.add_top_bar(Adw.HeaderBar())
+    scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+    scroller.set_child(Adw.Clamp(child=child, maximum_size=560, margin_top=12, margin_bottom=24, margin_start=12, margin_end=12))
+    view.set_content(scroller)
+    return Adw.NavigationPage(child=view, title=title, tag=tag)
+
+
+def column():
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+
+
+def text(label, *classes):
+    w = Gtk.Label(label=label, wrap=True, justify=Gtk.Justification.CENTER)
+    for c in classes:
+        w.add_css_class(c)
+    return w
+
+
+def button(label, action, *classes):
+    w = Gtk.Button(label=label, halign=Gtk.Align.CENTER)
+    for c in ("pill", *classes):
+        w.add_css_class(c)
+    w.connect("clicked", lambda *_: action())
+    return w
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Sapa", default_width=620, default_height=680)
+        self.helper, self.status = None, None
+        self.busy = None  # what the helper is working on
+        self.wizard = False
+        self.updating = False
+        self.nav = Adw.NavigationView()
+        self.nav.connect("popped", self._left)
+        self.toasts = Adw.ToastOverlay(child=self.nav)
+        self.set_content(self.toasts)
+        self.nav.add(self._welcome())
+        self.connect("close-request", self._closing)
+
+    # Pages ---------------------------------------------------------------
+
+    def _welcome(self):
+        self.start = button("Start", self.connect_helper, "suggested-action")
+        status = Adw.StatusPage(
+            icon_name="dev.azvya.Sapa",
+            title="Unlock with your face",
+            description="Sapa uses the infrared camera made for Windows Hello. It works in the dark, "
+            "and your password always keeps working.",
+            child=self.start,
+        )
+        view = Adw.ToolbarView(content=status)
+        view.add_top_bar(Adw.HeaderBar())
+        return Adw.NavigationPage(child=view, title="Sapa", tag="welcome")
+
+    def _camera_page(self):
+        box = column()
+        self.scan_preview = Preview()
+        self.scan_title = text("Looking for your infrared camera", "title-2")
+        self.scan_text = text("Sit in front of the laptop. A small red light near the camera should start blinking.")
+        self.scan_log = text("", "dim-label", "caption")
+        self.scan_next = button("Continue", self.after_scan, "suggested-action")
+        self.scan_again = button("Search again", self.scan)
+        for w in (self.scan_preview, self.scan_title, self.scan_text, self.scan_log, self.scan_next, self.scan_again):
+            box.append(w)
+        return page(box, "Camera", "camera")
+
+    def _face_page(self):
+        box = column()
+        self.face_preview = Preview()
+        self.face_title = text("", "title-2")
+        self.face_hint = text("", "dim-label")
+        self.face_bar = Gtk.ProgressBar(margin_start=48, margin_end=48)
+        self.face_again = button("Try again", self.enroll, "suggested-action")
+        for w in (self.face_preview, self.face_title, self.face_hint, self.face_bar, self.face_again):
+            box.append(w)
+        return page(box, "Your face", "face")
+
+    def _password_page(self):
+        box = column()
+        box.append(text("Open your saved passwords too", "title-2"))
+        box.append(
+            text(
+                "Chrome and other apps keep their secrets in a keyring that is locked with your login password. "
+                "Sapa can store that password so the keyring opens when your face logs you in."
+            )
+        )
+        group = Adw.PreferencesGroup()
+        self.password = Adw.PasswordEntryRow(title="Login password")
+        self.password.connect("entry-activated", lambda *_: self.save_password())
+        group.add(self.password)
+        box.append(group)
+        self.password_note = text("", "dim-label", "caption")
+        box.append(self.password_note)
+        self.password_save = button("Save and continue", self.save_password, "suggested-action")
+        box.append(self.password_save)
+        self.password_skip = button("Skip", self.finish_password, "flat")
+        box.append(self.password_skip)
+        return page(box, "Keyring", "password")
+
+    def _test_page(self):
+        box = column()
+        self.test_preview = Preview()
+        self.test_title = text("", "title-2")
+        self.test_text = text("", "dim-label")
+        self.test_done = button("Turn on face unlock", self.turn_on, "suggested-action")
+        self.test_again = button("Try again", self.test)
+        for w in (self.test_preview, self.test_title, self.test_text, self.test_done, self.test_again):
+            box.append(w)
+        return page(box, "Test", "test")
+
+    def _home_page(self):
+        box = column()
+        self.warning = Adw.Banner()
+        box.append(self.warning)
+
+        main = Adw.PreferencesGroup()
+        self.enabled = Adw.SwitchRow(title="Face unlock", subtitle="Your password keeps working either way")
+        self.enabled.connect("notify::active", self._toggle)
+        main.add(self.enabled)
+        box.append(main)
+
+        where = Adw.PreferencesGroup(title="Use it for")
+        self.switches = {}
+        for key, title, sub in (
+            ("login", "Login and lock screen", "Also opens the keyring when the password is stored"),
+            ("sudo", "Terminal", "sudo and su"),
+            ("apps", "Apps", "Installing software, changing system settings"),
+        ):
+            row = Adw.SwitchRow(title=title, subtitle=sub)
+            row.connect("notify::active", self._config_changed)
+            where.add(row)
+            self.switches[key] = row
+        self.levels = ["relaxed", "balanced", "strict"]
+        self.strictness = Adw.ComboRow(
+            title="Matching",
+            subtitle="Strict rejects more look-alikes, and you more often",
+            model=Gtk.StringList.new(["Relaxed", "Balanced", "Strict"]),
+        )
+        self.strictness.connect("notify::selected", self._config_changed)
+        where.add(self.strictness)
+        box.append(where)
+
+        self.looks = Adw.PreferencesGroup(
+            title="Faces", description="Add another look if glasses or a beard cause trouble"
+        )
+        add = Gtk.Button(icon_name="list-add-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Add a look")
+        add.add_css_class("flat")
+        add.connect("clicked", lambda *_: self.enroll())
+        self.looks.set_header_suffix(add)
+        self.look_rows = []
+        box.append(self.looks)
+
+        more = Adw.PreferencesGroup(title="Setup")
+        self.camera_row = self._row(more, "Infrared camera", "Search again", self.scan)
+        self.keyring_row = self._row(more, "Keyring password", "Change", self.change_password)
+        self.test_row = self._row(more, "Recognition", "Test", self.test)
+        self.test_row.set_subtitle("See whether the camera knows you right now")
+        box.append(more)
+        return page(box, "Sapa", "home")
+
+    @staticmethod
+    def _row(group, title, label, action):
+        row = Adw.ActionRow(title=title)
+        b = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+        b.connect("clicked", lambda *_: action())
+        row.add_suffix(b)
+        group.add(row)
+        return row
+
+    # Helper --------------------------------------------------------------
+
+    def connect_helper(self):
+        if self.helper:
+            if not self.busy:
+                self._finished("status")
+            return
+        self.start.set_sensitive(False)
+        self.busy = "status"
+        try:
+            self.helper = Helper(self._event, self._gone)
+        except OSError as e:
+            self.start.set_sensitive(True)
+            self.toast(str(e))
+            return
+        self.helper.send("status")
+
+    def _gone(self, code):
+        self.helper = None
+        self.busy = None
+        self.start.set_sensitive(True)
+        self.nav.replace_with_tags(["welcome"])
+        if code not in (0, 126, 127):
+            self.toast("The setup service stopped. Please start again.")
+
+    def _left(self, *_):
+        """Going back stops the camera."""
+        if self.helper and self.busy in ("scan", "enroll", "test"):
+            self.helper.send("cancel")
+
+    def _closing(self, *_):
+        if self.helper:
+            self.helper.send("cancel")
+            self.helper.process.stdin.close()
+        return False
+
+    def ask(self, cmd, **fields):
+        if self.helper and not self.busy:
+            self.busy = cmd
+            self.helper.send(cmd, **fields)
+            return True
+        return False
+
+    def _event(self, ev):
+        kind = ev["ev"]
+        if kind == "frame":
+            preview = {"scan": "scan_preview", "enroll": "face_preview", "test": "test_preview"}.get(self.busy)
+            if preview:
+                getattr(self, preview).show_frame(ev)
+        elif kind == "log":
+            self.scan_log.set_label(ev["text"])
+        elif kind == "found":
+            self.found = ev
+        elif kind == "progress":
+            self.face_title.set_label(ev["text"])
+            self.face_hint.set_label(ev["hint"] or " ")
+            self.face_bar.set_fraction(ev["done"] / ev["total"])
+        elif kind == "tested":
+            self.tested = ev
+        elif kind == "status":
+            done, self.busy = self.busy, None
+            self.status = ev
+            self._refresh()
+            self._finished(done)
+        elif kind == "error":
+            done, self.busy = self.busy, None
+            self._failed(done, ev["text"])
+
+    def _finished(self, done):
+        self.start.set_sensitive(True)
+        if done == "status":
+            ready = self.status["camera"] and self.status["looks"]
+            if ready:
+                self._open("home")
+            else:
+                self.wizard = True
+                self.scan()
+        elif done == "scan":
+            cam = self.found["camera"]
+            self.scan_title.set_label("Infrared camera found")
+            self.scan_text.set_label(f"{cam['name']} ({cam['vid']}:{cam['pid']})")
+            blinking = cam["pattern"] == "alternating"
+            self.scan_log.set_label(
+                f"Light {'blinks' if blinking else 'is on'}: brightness {self.found['lit']:.0f}"
+                + (f" lit, {self.found['dark']:.0f} dark" if blinking else "")
+            )
+            self.scan_next.set_visible(True)
+            self.scan_again.set_visible(True)
+        elif done == "enroll":
+            if self.wizard:
+                self.change_password()
+            else:
+                self._open("home")
+                self.toast("Face saved")
+        elif done == "set-password":
+            self.finish_password()
+        elif done == "test":
+            ok = self.tested["ok"]
+            self.test_title.set_label("That's you" if ok else "Not recognised")
+            score = max(self.tested["score"], 0)
+            self.test_text.set_label(f"Match {score:.0%}, needed {self.tested['need']:.0%}, {self.tested['ms'] / 1000:.1f} s")
+            self.test_done.set_visible(ok and not self.status["enabled"])
+            self.test_again.set_visible(True)
+        elif done == "enable":
+            self.wizard = False
+            self._open("home")
+            self.toast("Face unlock is on. Lock the screen to try it.")
+
+    def _failed(self, done, message):
+        if message == "cancelled":
+            return
+        if done == "scan":
+            self.scan_title.set_label("No working infrared light")
+            self.scan_text.set_label(message)
+            self.scan_again.set_visible(True)
+        elif done == "enroll":
+            self.face_title.set_label("That did not work")
+            self.face_hint.set_label(message)
+            self.face_again.set_visible(True)
+        elif done == "set-password":
+            self.password_save.set_sensitive(True)
+            self.password_note.set_label(message)
+            self.password.add_css_class("error")
+        elif done == "test":
+            self.test_title.set_label("That did not work")
+            self.test_text.set_label(message)
+            self.test_again.set_visible(True)
+        else:
+            self._refresh()
+            self.toast(message)
+
+    # Actions -------------------------------------------------------------
+
+    def _open(self, tag):
+        if self.nav.find_page(tag) is None:
+            self.nav.add(getattr(self, f"_{tag}_page")())
+            if self.status:
+                self._refresh()
+        if tag == "home":
+            self.nav.replace_with_tags(["home"])
+        elif self.nav.get_visible_page().get_tag() != tag:
+            self.nav.push_by_tag(tag)
+
+    def scan(self):
+        if not self.ask("scan"):
+            return
+        self._open("camera")
+        self.scan_title.set_label("Looking for your infrared camera")
+        self.scan_text.set_label("Sit in front of the laptop. A small red light near the camera should start blinking.")
+        self.scan_log.set_label(" ")
+        self.scan_next.set_visible(False)
+        self.scan_again.set_visible(False)
+
+    def after_scan(self):
+        if self.status["looks"] and not self.wizard:
+            self._open("home")
+        else:
+            self.enroll()
+
+    def enroll(self):
+        n = len(self.status["looks"])
+        if not self.ask("enroll", label=f"Look {n + 1}"):
+            return
+        self._open("face")
+        self.face_title.set_label("Starting the camera")
+        self.face_hint.set_label(" ")
+        self.face_bar.set_fraction(0)
+        self.face_again.set_visible(False)
+
+    def change_password(self):
+        self._open("password")
+        self.password.set_text("")
+        self.password.remove_css_class("error")
+        self.password_save.set_sensitive(True)
+        self.password_note.set_label(
+            "It is encrypted with this computer's TPM chip and readable only by the system."
+            if self.status["tpm"]
+            else "This computer has no TPM chip, so anyone who can read the disk could recover it."
+        )
+        self.password_skip.set_visible(self.wizard)
+        self.password.grab_focus()
+
+    def save_password(self):
+        if self.password.get_text() and self.ask("set-password", password=self.password.get_text()):
+            self.password_save.set_sensitive(False)
+            self.password_note.set_label("Checking")
+
+    def finish_password(self):
+        self.password.set_text("")
+        if self.wizard:
+            self.test()
+        else:
+            self._open("home")
+            self.toast("The keyring will open with your face")
+
+    def test(self):
+        if not self.ask("test"):
+            return
+        self._open("test")
+        self.test_title.set_label("Look at the camera")
+        self.test_text.set_label(" ")
+        self.test_done.set_visible(False)
+        self.test_again.set_visible(False)
+
+    def turn_on(self):
+        self.ask("enable")
+
+    def _toggle(self, row, _):
+        if not self.updating and not self.ask("enable" if row.get_active() else "disable"):
+            self._refresh()
+
+    def _config_changed(self, *_):
+        if self.updating:
+            return
+        config = {k: r.get_active() for k, r in self.switches.items()}
+        config["strictness"] = self.levels[self.strictness.get_selected()]
+        if not self.ask("config", config=config):
+            self._refresh()
+
+    def _refresh(self):
+        s = self.status
+        if not s or self.nav.find_page("home") is None:
+            return
+        self.updating = True
+        self.enabled.set_active(s["enabled"])
+        for key, row in self.switches.items():
+            row.set_active(s["config"][key])
+        self.strictness.set_selected(self.levels.index(s["config"]["strictness"]))
+        cam = s["camera"]
+        self.camera_row.set_subtitle(f"{cam['name']} ({cam['vid']}:{cam['pid']})" if cam else "Not found yet")
+        self.keyring_row.set_subtitle("Stored, the keyring opens with your face" if s["password"] else "Not stored")
+        for row in self.look_rows:
+            self.looks.remove(row)
+        self.look_rows = []
+        for i, look in enumerate(s["looks"]):
+            added = GLib.DateTime.new_from_unix_local(look["created"]).format("%x")
+            row = Adw.ActionRow(title=GLib.markup_escape_text(look["label"]), subtitle=f"Added {added}")
+            remove = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Remove")
+            remove.add_css_class("flat")
+            remove.connect("clicked", lambda *_, i=i: self.ask("remove-look", index=i))
+            row.add_suffix(remove)
+            self.looks.add(row)
+            self.look_rows.append(row)
+        if s["rivals"]:
+            names = " and ".join(s["rivals"])
+            self.warning.set_title(f"{names} is also set up for login and competes for the camera. Remove it.")
+        self.warning.set_revealed(bool(s["rivals"]))
+        self.updating = False
+
+    def toast(self, message):
+        self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(message)))
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="dev.azvya.Sapa")
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        css = Gtk.CssProvider()
+        css.load_from_data(b".face-box { border: 3px solid white; border-radius: 14px; }", -1)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def do_activate(self):
+        (self.get_active_window() or Window(self)).present()
+
+
+if __name__ == "__main__":
+    App().run()

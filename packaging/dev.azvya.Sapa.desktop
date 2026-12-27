@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sapa
+GenericName=Face Unlock
+Comment=Log in and unlock with your face
+Exec=sapa-setup
+Icon=dev.azvya.Sapa
+Categories=GNOME;GTK;Settings;Security;
+Keywords=face;login;unlock;hello;infrared;camera;howdy;sudo;
+StartupNotify=true

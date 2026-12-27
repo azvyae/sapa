@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/sapa", "crates/pam_sapa"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/azvyae/sapa"
+rust-version = "1.85"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 4
+
+# Neural network code is unusably slow without optimisation, even in tests.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

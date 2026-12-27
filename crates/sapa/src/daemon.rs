@@ -1,0 +1,277 @@
+//! The root service behind the PAM module.
+//!
+//! PAM modules run inside sudo, the login screen and polkit's sandboxed helper,
+//! which hides `/dev`. They only talk to this socket; camera, faces and vault stay
+//! here. systemd starts the service on the first connection, also before login.
+//!
+//! Protocol, one request per connection, fields separated by tabs:
+//!   `AUTH service user`        -> `WAIT`, then `OK hex-password`, `OK -` or `NO reason`
+//!   `PASS service user hex`    -> `DONE`, after a password was accepted
+
+use crate::auth::{allowed, is_login, recognise, Refusal};
+use crate::store::{self, models_dir};
+use crate::vision::Vision;
+use crate::{sys, vault};
+use anyhow::{Context, Result};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::time::{Duration, Instant};
+
+const RUN: &str = "/run/sapa";
+const SOCKET: &str = "/run/sapa/sapa.sock";
+/// The models take about 150 MB, so the service leaves when idle and comes back on demand.
+const IDLE: Duration = Duration::from_secs(180);
+/// Wrong faces in a row before only the password works.
+const MAX_MISMATCHES: u32 = 5;
+
+#[derive(Default)]
+struct State {
+    vision: Mutex<Option<Arc<Vision>>>,
+    camera: Mutex<()>,
+    active: AtomicUsize,
+}
+
+impl State {
+    fn vision(&self) -> Result<Arc<Vision>> {
+        let mut v = self.vision.lock().unwrap_or_else(|p| p.into_inner());
+        if v.is_none() {
+            *v = Some(Arc::new(Vision::load(&models_dir())?));
+        }
+        v.clone().context("models not loaded")
+    }
+}
+
+struct Peer {
+    pid: i32,
+    uid: u32,
+}
+
+fn peer(s: &UnixStream) -> Result<Peer> {
+    // SAFETY: ucred is plain data and `len` is its size.
+    unsafe {
+        let mut c: libc::ucred = std::mem::zeroed();
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let r =
+            libc::getsockopt(s.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, &mut c as *mut _ as *mut _, &mut len);
+        if r != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(Peer { pid: c.pid, uid: c.uid })
+    }
+}
+
+/// True once the program that asked is gone, e.g. the login screen moved on.
+fn hung_up(s: &UnixStream) -> bool {
+    let mut b = [0u8; 1];
+    // SAFETY: one-byte buffer.
+    let r = unsafe { libc::recv(s.as_raw_fd(), b.as_mut_ptr() as *mut _, 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+    r == 0 || (r < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock)
+}
+
+fn misses_path(uid: u32) -> PathBuf {
+    Path::new(RUN).join(format!("misses-{uid}"))
+}
+fn misses(uid: u32) -> u32 {
+    fs::read_to_string(misses_path(uid)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+fn set_misses(uid: u32, n: u32) {
+    let _ = if n == 0 { fs::remove_file(misses_path(uid)) } else { fs::write(misses_path(uid), n.to_string()) };
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+pub fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+/// Splits a request line into command, service, user and optional rest.
+fn parse(line: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+    let mut p = line.trim_end_matches('\n').split('\t');
+    let (cmd, service, user, rest) = (p.next()?, p.next()?, p.next()?, p.next());
+    (!user.is_empty() && p.next().is_none()).then_some((cmd, service, user, rest))
+}
+
+fn handle(state: &State, mut s: UnixStream) -> Result<()> {
+    s.set_read_timeout(Some(Duration::from_secs(2)))?;
+    s.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let from = peer(&s)?;
+    let mut line = String::new();
+    BufReader::new((&s).take(8192)).read_line(&mut line)?;
+    let Some((cmd, service, user, rest)) = parse(&line) else { return Ok(()) };
+    let Some(uid) = sys::uid_of(user) else {
+        s.write_all(b"NO not-enrolled\n")?;
+        return Ok(());
+    };
+    match cmd {
+        "AUTH" => {
+            let verdict = check(state, &mut s, &from, service, user, uid);
+            let reply = match verdict {
+                Ok(()) => {
+                    // The password goes to root login programs only, never to sudo or a user's own locker.
+                    let secret = (from.uid == 0 && is_login(service)).then(|| vault::open(uid));
+                    match secret {
+                        Some(Ok(Some(p))) => format!("OK {}\n", hex(p.bytes())),
+                        Some(Err(e)) => {
+                            eprintln!("keyring password for {user}: {e:#}");
+                            "OK -\n".into()
+                        }
+                        _ => "OK -\n".into(),
+                    }
+                }
+                Err(r) => format!("NO {}\n", r.code()),
+            };
+            s.write_all(reply.as_bytes())?;
+        }
+        "PASS" if from.uid == 0 => {
+            s.write_all(b"DONE\n")?;
+            drop(s);
+            set_misses(uid, 0);
+            learn(uid, user, rest)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn check(state: &State, s: &mut UnixStream, from: &Peer, service: &str, user: &str, uid: u32) -> Result<(), Refusal> {
+    if from.uid != 0 && from.uid != uid {
+        return Err(Refusal::Disabled);
+    }
+    if !allowed(service, &store::config()) {
+        return Err(Refusal::Disabled);
+    }
+    let faces = match store::faces(uid, user) {
+        Ok(Some(f)) => f,
+        Ok(None) => return Err(Refusal::NotEnrolled),
+        Err(e) => {
+            eprintln!("faces of {user}: {e:#}");
+            return Err(Refusal::Broken);
+        }
+    };
+    if sys::is_remote(from.pid, uid) {
+        return Err(Refusal::Remote);
+    }
+    if misses(uid) >= MAX_MISMATCHES {
+        return Err(Refusal::Locked);
+    }
+    let _guard = match state.camera.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err(Refusal::CameraBusy),
+    };
+    let _ = s.write_all(b"WAIT\n");
+    let watch = s.try_clone().map_err(|_| Refusal::Broken)?;
+    match recognise(|| state.vision(), &faces, &|| hung_up(&watch)) {
+        Ok(m) => {
+            set_misses(uid, 0);
+            eprintln!("{service}: recognised {user}, score {:.2}, {} ms", m.score, m.took.as_millis());
+            Ok(())
+        }
+        Err(r) => {
+            if r == Refusal::Mismatch {
+                set_misses(uid, misses(uid) + 1);
+            }
+            eprintln!("{service}: {user} not recognised: {}", r.code());
+            Err(r)
+        }
+    }
+}
+
+/// Follows password changes, so the keyring keeps opening after `passwd`.
+fn learn(uid: u32, user: &str, hexed: Option<&str>) -> Result<()> {
+    let Some(new) = hexed.and_then(unhex).filter(|p| !p.is_empty()).map(vault::Secret::new) else { return Ok(()) };
+    if !vault::exists(uid) {
+        return Ok(());
+    }
+    if vault::open(uid).ok().flatten().is_some_and(|old| old.bytes() == new.bytes()) {
+        return Ok(());
+    }
+    vault::seal(uid, &new)?;
+    eprintln!("stored the new login password of {user} for the keyring");
+    Ok(())
+}
+
+fn listener() -> Result<UnixListener> {
+    let ours = std::env::var("LISTEN_PID").ok().and_then(|p| p.parse().ok()) == Some(std::process::id());
+    if ours && std::env::var("LISTEN_FDS").as_deref() == Ok("1") {
+        // SAFETY: systemd hands over exactly one socket as descriptor 3.
+        return Ok(unsafe { UnixListener::from_raw_fd(3) });
+    }
+    fs::create_dir_all(RUN)?;
+    let _ = fs::remove_file(SOCKET);
+    let l = UnixListener::bind(SOCKET)?;
+    fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o666))?;
+    Ok(l)
+}
+
+pub fn run() -> Result<()> {
+    let l = listener()?;
+    l.set_nonblocking(true)?;
+    let state = Arc::new(State::default());
+    let mut idle = Instant::now();
+    loop {
+        let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid pollfd.
+        unsafe { libc::poll(&mut p, 1, 5000) };
+        if state.active.load(Ordering::SeqCst) > 0 {
+            idle = Instant::now();
+        }
+        match l.accept() {
+            Ok((s, _)) => {
+                idle = Instant::now();
+                s.set_nonblocking(false)?;
+                state.active.fetch_add(1, Ordering::SeqCst);
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    struct Done(Arc<State>);
+                    impl Drop for Done {
+                        fn drop(&mut self) {
+                            self.0.active.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    }
+                    let done = Done(state);
+                    if let Err(e) = handle(&done.0, s) {
+                        eprintln!("request failed: {e:#}");
+                    }
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if idle.elapsed() > IDLE {
+                    return Ok(());
+                }
+            }
+            Err(e) => eprintln!("accept: {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_requests() {
+        assert_eq!(parse("AUTH\tsudo\tbudi\n"), Some(("AUTH", "sudo", "budi", None)));
+        assert_eq!(parse("PASS\tlogin\tbudi\t6869\n"), Some(("PASS", "login", "budi", Some("6869"))));
+        for bad in ["", "AUTH\tsudo\n", "AUTH\tsudo\t\n", "A\tb\tc\td\te\n"] {
+            assert_eq!(parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hex_round_trip() {
+        assert_eq!(unhex(&hex(b"p\xc3\xa4ss\n")).unwrap(), b"p\xc3\xa4ss\n");
+        assert!(unhex("abc").is_none() && unhex("zz").is_none() && unhex("é1").is_none());
+    }
+}

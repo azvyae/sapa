@@ -1,0 +1,67 @@
+#!/usr/bin/python3
+"""Stands in for `pkexec sapa helper` to look at the setup app without a camera.
+
+    ln -s "$PWD/tests/fake-pkexec" /tmp/bin/pkexec && PATH=/tmp/bin:$PATH app/sapa-setup
+"""
+import base64
+import json
+import os
+import sys
+import time
+
+here = os.path.dirname(os.path.realpath(__file__))
+pgm = open(os.path.join(here, "../crates/sapa/tests/fixtures/face.pgm"), "rb").read()[-640 * 360:]
+small = b"".join(pgm[y * 640 : (y + 1) * 640 : 2] for y in range(0, 360, 2))
+ready = os.environ.get("FAKE_READY")
+camera = {"name": "Integrated Camera: Integrated I", "vid": "174f", "pid": "181d", "pattern": "alternating"}
+state = {
+    "ev": "status",
+    "camera": camera if ready else None,
+    "looks": [{"label": "Look 1", "created": 1798370000}] if ready else [],
+    "password": bool(ready),
+    "tpm": True,
+    "enabled": bool(ready),
+    "rivals": [],
+    "config": {"strictness": "balanced", "login": True, "sudo": True, "apps": True},
+}
+
+
+def send(**e):
+    print(json.dumps(e), flush=True)
+
+
+def frames(n, face=True):
+    for _ in range(n):
+        box = [121, 33, 45, 55] if face else None
+        send(ev="frame", w=320, h=180, data=base64.b64encode(small).decode(), face=box)
+        time.sleep(0.05)
+
+
+for line in sys.stdin:
+    r = json.loads(line)
+    cmd = r["cmd"]
+    if cmd == "scan":
+        send(ev="log", text="Checking Integrated Camera: Integrated I")
+        frames(15, False)
+        state["camera"] = camera
+        send(ev="found", camera=camera, lit=24.0, dark=3.0, controlled=True)
+    elif cmd == "enroll":
+        for i, t in enumerate(["Look straight at the camera", "Turn your head slightly to one side"] * 2):
+            send(ev="progress", text=t, done=i * 3 + 2, total=14, hint=None)
+            frames(12)
+        state["looks"].append({"label": r["label"], "created": int(time.time())})
+    elif cmd == "set-password":
+        if r["password"] == "wrong":
+            send(ev="error", text="That is not your login password.")
+            continue
+        state["password"] = True
+    elif cmd == "test":
+        frames(15)
+        send(ev="tested", ok=True, score=0.87, need=0.58, ms=940)
+    elif cmd in ("enable", "disable"):
+        state["enabled"] = cmd == "enable"
+    elif cmd == "config":
+        state["config"] = r["config"]
+    elif cmd == "remove-look":
+        state["looks"].pop(r["index"])
+    send(**state)

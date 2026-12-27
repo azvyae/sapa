@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev shellcheck
+      - uses: actions/cache@v6
+        with:
+          path: models/*.onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: scripts/fetch-models.sh
+      - run: cargo fmt --check
+      - run: shellcheck scripts/*.sh packaging/postinst packaging/prerm packaging/postrm
+      - run: cargo clippy --locked --workspace --tests -- -D warnings
+      - run: cargo test --locked --workspace
+
+  # Built on the oldest supported Ubuntu, so the binaries run on newer ones too.
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev
+      - uses: actions/cache@v6
+        with:
+          path: models/*.onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: scripts/fetch-models.sh
+      - run: cargo build --locked --release
+      - run: scripts/build-deb.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: dist/*.deb
+
+  install:
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ["ubuntu:24.04", "ubuntu:26.04", "debian:13"]
+        part: [auth, timeout, keyring, removal]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+      - run: docker build -q -t sapa-test --build-arg BASE=${{ matrix.base }} tests
+      - run: docker run --rm -v "$PWD:/src:ro" sapa-test /src/tests/package.sh ${{ matrix.part }}
+
+  app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb dbus-x11
+      - run: GSK_RENDERER=cairo xvfb-run dbus-run-session /usr/bin/python3 tests/app.py
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, package, install, app]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+      - run: |
+          cd dist
+          test -f "sapa_${GITHUB_REF_NAME#v}_amd64.deb"
+          sha256sum ./*.deb > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.deb SHA256SUMS --title "Sapa ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
