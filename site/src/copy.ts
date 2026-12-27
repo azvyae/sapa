@@ -1,28 +1,50 @@
 // Every sentence of the site. Text between backticks becomes code.
 
-export const LANGS = ["id", "en"] as const;
-export type Lang = (typeof LANGS)[number];
-export const ROOT: Record<Lang, string> = { id: "/", en: "/en/" };
-
-export const ORIGIN = "https://sapa.azvya.dev";
-export const REPO = "https://github.com/azvyae/sapa";
-export const DOWNLOAD = `${REPO}/releases/latest`;
-export const REPORT = `${REPO}/issues/new?template=device.yml`;
-export const AZVYA: Record<Lang, string> = { id: "https://azvya.dev/", en: "https://azvya.dev/en" };
-
 const id = {
-    title: "Sapa, face unlock Linux pakai kamera Windows Hello",
-    description:
-        "Login, buka layar terkunci, sudo, dan pasang aplikasi di Ubuntu dan Debian pakai wajah. Gratis, satu file .deb, untuk laptop dengan kamera inframerah Windows Hello.",
+    pages: {
+        home: {
+            title: "Sapa, face unlock Linux pakai kamera Windows Hello",
+            description:
+                "Login, buka layar terkunci, sudo, dan pasang aplikasi di Ubuntu, Debian, dan Fedora pakai wajah. Gratis, untuk laptop dengan kamera Windows Hello.",
+        },
+        how: {
+            title: "Cara kerja Sapa: dari lampu inframerah sampai login",
+            description:
+                "Lihat yang terjadi dalam satu scan wajah di Linux: lampu inframerah dinyalakan, frame dibandingkan, dan siapa saja yang permintaannya ditolak.",
+        },
+        laptops: {
+            title: "Laptop yang didukung Sapa untuk face unlock Linux",
+            description:
+                "Cari model laptop atau webcam lu di daftar kamera Windows Hello yang jalan di Linux, cek statusnya, lalu laporkan hasil di laptop lu sendiri.",
+        },
+        install: {
+            title: "Pasang Sapa di Ubuntu, Debian, Fedora, dan Red Hat",
+            description:
+                "Unduh file .deb atau .rpm, jalankan satu perintah, lalu kenalkan wajah lu. Ada juga cara memeriksa unduhan, memperbarui, dan menghapusnya.",
+        },
+        safety: {
+            title: "Keamanan Sapa: yang dijaga dan yang belum dites",
+            description:
+                "Baca sebelum memakai face unlock: siapa yang bisa lolos, di mana data wajah dan password lu disimpan, dan apa yang belum pernah kami uji.",
+        },
+        guides: {
+            title: "Panduan face unlock, keyring, dan login Linux",
+            description:
+                "Sepuluh panduan bahasa Indonesia soal login di Linux: kamera IR, face unlock Ubuntu, keyring, sudo, sidik jari, TPM, dan lupa password.",
+        },
+    },
     skip: "Langsung ke isi",
     menu: "Menu",
-    nav: { how: "Cara kerja", devices: "Laptop", install: "Pasang", safety: "Keamanan" },
-    other: "English",
+    nav: { how: "Cara kerja", laptops: "Laptop", install: "Pasang", safety: "Keamanan", guides: "Panduan" },
+    language: "Bahasa",
+    kofi: "Traktir kopi",
+    kofiLong: "Traktir gw kopi di Ko-fi",
     h1: "Buka laptop Linux lu pakai wajah",
     lead: "Sapa menyalakan kamera inframerah Windows Hello di laptop lu, lalu memakainya buat login, buka layar terkunci, sudo, dan pasang aplikasi. Di ruangan gelap juga jalan.",
-    download: "Unduh .deb",
+    download: "Pasang Sapa",
+    check: "Cek laptop lu",
     report: "Laporkan laptop lu",
-    needs: "Gratis dan open source. Untuk Ubuntu 24.04 atau Debian 13 ke atas, prosesor Intel atau AMD 64-bit.",
+    needs: "Gratis dan open source. Untuk Ubuntu, Debian, Fedora, dan Red Hat di prosesor Intel atau AMD 64-bit.",
     off: "Lampu mati",
     on: "Lampu nyala",
     hello: "Halo, Budi",
@@ -39,9 +61,13 @@ const id = {
     ],
     whereNote:
         "Password lu tetap berlaku. Kalau wajah nggak dikenali atau kameranya bermasalah, kolom password biasa muncul.",
+    pause: "Jeda",
+    play: "Putar",
+    more: { how: "Lihat cara kerjanya", install: "Petunjuk lengkap", safety: "Baca soal keamanannya", guides: "Semua panduan", laptops: "Lihat daftar laptop" },
+    howPage: "Cara kerja Sapa",
     howTitle: "Lampunya dinyalakan ulang di setiap scan",
     howText:
-        "Kamera Windows Hello melupakan setelan lampu inframerah begitu ditutup. Itu sebabnya face unlock di Linux sering berhenti jalan setelah restart. Sapa menyetelnya setiap kali lu mau masuk, lalu mengecek dari gambarnya apakah lampunya benar nyala.",
+        "Kamera Windows Hello melupakan setelan lampu inframerah begitu ditutup. Itu salah satu sebab face unlock di Linux berhenti jalan setelah restart. Sapa menyetelnya setiap kali lu mau masuk, lalu mengecek dari gambarnya apakah lampunya benar nyala.",
     chartTitle: "Kecerahan 24 frame pertama setelah kamera dibuka",
     chartNote:
         "Direkam di Lenovo Yoga Pro 7 14IRH8, dalam skala 0 sampai 255. Lampunya kedip, jadi frame terang dan gelap bergantian. Sapa mengenali wajah dari frame yang terang.",
@@ -76,19 +102,27 @@ const id = {
     askStep: "Jalankan perintah ini di terminal, lalu tempel hasilnya di formulir.",
     askNote: "Butuh akun GitHub. Hasilnya berisi model laptop, versi kernel, dan daftar kamera.",
     askButton: "Isi laporan di GitHub",
-    installTitle: "Pasang dalam tiga langkah",
-    steps: [
-        ["Unduh", "Ambil file `.deb` terbaru dari halaman rilis di GitHub."],
-        ["Klik dua kali", "App Center akan memasangnya. Lewat terminal juga bisa."],
-        ["Buka Sapa", "Aplikasinya mencari kamera, mengenali wajah lu, lalu mengetesnya."],
+    installTitle: "Pasang dengan satu perintah",
+    installText: "Unduh filenya dari halaman rilis, lalu pasang dari folder unduhan. Setelah itu buka Sapa di menu aplikasi, dan ikuti langkahnya.",
+    systems: [
+        { name: "Ubuntu dan Debian", from: "Ubuntu 24.04 atau Debian 13 ke atas", file: "Unduh .deb", command: "sudo apt install ./sapa_*_amd64.deb" },
+        { name: "Fedora dan Red Hat", from: "Fedora 44 ke atas, RHEL 10, AlmaLinux 10, Rocky Linux 10", file: "Unduh .rpm", command: "sudo dnf install ./sapa-*.x86_64.rpm" },
     ],
-    installNote:
-        "Login lu baru berubah setelah lu menyalakan face unlock di aplikasinya. Untuk menghapus semuanya, jalankan `sudo apt purge sapa`.",
+    installNote: "Login lu baru berubah setelah lu menyalakan face unlock di aplikasinya.",
     shot: "Tiga layar aplikasi Sapa: halaman awal, pengenalan wajah, dan pengaturan",
     shotNote: "Foto di aplikasi: Eileen Collins, NASA.",
+    guidesTitle: "Panduan login di Linux",
+    guidesText: "Jawaban buat masalah yang paling sering ditanyakan orang soal wajah, sidik jari, keyring, dan sudo.",
+    contents: "Isi panduan",
+    next: "Baca juga",
+    written: "Ditulis oleh",
+    updated: "Diperbarui",
+    tryTitle: "Punya laptop dengan kamera Windows Hello?",
+    tryText: "Sapa gratis, dan memasangnya belum mengubah login lu sebelum lu nyalakan.",
     copy: "Salin",
     copied: "Tersalin",
     safetyTitle: "Baca dulu sebelum lu andalkan",
+    safetyLead: "Face unlock itu soal kepraktisan. Ini yang bisa dan nggak bisa dijaga Sapa, termasuk yang belum pernah kami uji.",
     safety: [
         ["Password kuat tetap lebih aman", "Face unlock dibuat supaya praktis. Orang yang sangat mirip lu mungkin bisa lolos."],
         ["Foto dan layar HP belum dites", "Sapa dibuat untuk menolak wajah di layar, karena layar nggak memantulkan lampu inframerah. Foto cetak, topeng, dan layar belum pernah dicoba langsung."],
@@ -96,27 +130,60 @@ const id = {
         ["Enkripsi disk lu", "Password untuk keyring dikunci dengan chip TPM dan cuma dipakai di login pertama. Tanpa enkripsi disk, orang yang mencuri laptop lu masih bisa mengambilnya."],
         ["Semua tetap di laptop lu", "Nggak ada gambar yang disimpan atau dikirim. Yang disimpan cuma angka ciri wajah lu."],
     ],
-    license: "Lisensi MIT",
+    foot: { site: "Sapa", guides: "Panduan", project: "Proyek", license: "Lisensi MIT", security: "Lapor celah keamanan", changes: "Riwayat perubahan" },
     by: "Dibuat oleh Azvya Erstevan",
     source: "Kode di GitHub",
     lostTitle: "Halamannya nggak ada",
     lostText: "Alamatnya mungkin salah ketik atau sudah berubah.",
+    lostAbout: "Halaman ini nggak ada di situs Sapa. Mulai lagi dari beranda.",
     home: "Kembali ke beranda",
 };
 
 const en: typeof id = {
-    title: "Sapa, face unlock for Linux with Windows Hello cameras",
-    description:
-        "Log in, unlock the screen, use sudo and install apps on Ubuntu and Debian with your face. Free, one .deb file, for laptops with a Windows Hello infrared camera.",
+    pages: {
+        home: {
+            title: "Sapa, face unlock for Linux with Windows Hello cameras",
+            description:
+                "Log in, unlock the screen, use sudo and install apps on Ubuntu, Debian and Fedora with your face. Free, for laptops with a Windows Hello camera.",
+        },
+        how: {
+            title: "How Sapa works: from infrared light to login on Linux",
+            description:
+                "Follow one face scan on Linux: how the infrared light is switched on, how frames are compared, and whose requests get refused without a look.",
+        },
+        laptops: {
+            title: "Laptops that work with Sapa face unlock on Linux",
+            description:
+                "Search your laptop or webcam in the list of Windows Hello cameras known to work on Linux, see its status, and report how yours turned out.",
+        },
+        install: {
+            title: "Install Sapa on Ubuntu, Debian, Fedora and Red Hat",
+            description:
+                "Download the .deb or .rpm, run one command and let Sapa learn your face. Also here: how to check the download, update it and remove it again.",
+        },
+        safety: {
+            title: "Sapa security: what it protects and what is untested",
+            description:
+                "Read this before you use face unlock: who might get past it, where your face data and password are kept, and what we have never tried for real.",
+        },
+        guides: {
+            title: "Guides to face unlock, keyrings and login on Linux",
+            description:
+                "Ten guides about logging in to Linux: infrared cameras, Howdy on Ubuntu, face unlock on Fedora, keyring messages, and sudo with a finger or face.",
+        },
+    },
     skip: "Skip to content",
     menu: "Menu",
-    nav: { how: "How it works", devices: "Laptops", install: "Install", safety: "Safety" },
-    other: "Bahasa Indonesia",
+    nav: { how: "How it works", laptops: "Laptops", install: "Install", safety: "Safety", guides: "Guides" },
+    language: "Language",
+    kofi: "Buy a coffee",
+    kofiLong: "Buy me a coffee on Ko-fi",
     h1: "Unlock your Linux laptop with your face",
     lead: "Sapa switches on the Windows Hello infrared camera in your laptop and uses it to log in, unlock the screen, run sudo and install apps. It works in the dark too.",
-    download: "Download .deb",
+    download: "Install Sapa",
+    check: "Check your laptop",
     report: "Report your laptop",
-    needs: "Free and open source. For Ubuntu 24.04 or Debian 13 and newer on 64-bit Intel or AMD.",
+    needs: "Free and open source. For Ubuntu, Debian, Fedora and Red Hat on 64-bit Intel or AMD.",
     off: "Light off",
     on: "Light on",
     hello: "Hello, Budi",
@@ -133,9 +200,13 @@ const en: typeof id = {
     ],
     whereNote:
         "Your password keeps working. If your face is not recognised or the camera fails, the usual password field appears.",
+    pause: "Pause",
+    play: "Play",
+    more: { how: "See how it works", install: "Full instructions", safety: "Read about its limits", guides: "All guides", laptops: "See the list of laptops" },
+    howPage: "How Sapa works",
     howTitle: "The light is switched on again for every scan",
     howText:
-        "Windows Hello cameras forget their infrared light setting as soon as they close. That is why face unlock on Linux often stops working after a restart. Sapa sets it each time you want in, then checks in the picture that the light is really on.",
+        "Windows Hello cameras forget their infrared light setting as soon as they close. That is one reason why face unlock on Linux stops working after a restart. Sapa sets it each time you want in, then checks in the picture that the light is really on.",
     chartTitle: "Brightness of the first 24 frames after the camera opens",
     chartNote:
         "Recorded on a Lenovo Yoga Pro 7 14IRH8, on a scale from 0 to 255. The light blinks, so bright and dark frames take turns. Sapa recognises faces in the bright ones.",
@@ -170,19 +241,27 @@ const en: typeof id = {
     askStep: "Run this command in a terminal and paste the result into the form.",
     askNote: "You need a GitHub account. The result holds the laptop model, kernel version and list of cameras.",
     askButton: "Fill in the report on GitHub",
-    installTitle: "Install it in three steps",
-    steps: [
-        ["Download", "Get the latest `.deb` file from the release page on GitHub."],
-        ["Double-click", "App Center installs it. The terminal works as well."],
-        ["Open Sapa", "The app finds the camera, learns your face and tests it."],
+    installTitle: "Install it with one command",
+    installText: "Download the file from the release page and install it from your downloads folder. Then open Sapa from the app menu and follow the steps.",
+    systems: [
+        { name: "Ubuntu and Debian", from: "Ubuntu 24.04 or Debian 13 and newer", file: "Download .deb", command: "sudo apt install ./sapa_*_amd64.deb" },
+        { name: "Fedora and Red Hat", from: "Fedora 44 and newer, RHEL 10, AlmaLinux 10, Rocky Linux 10", file: "Download .rpm", command: "sudo dnf install ./sapa-*.x86_64.rpm" },
     ],
-    installNote:
-        "Your login only changes once you switch face unlock on in the app. To remove everything, run `sudo apt purge sapa`.",
+    installNote: "Your login only changes once you switch face unlock on in the app.",
     shot: "Three screens of the Sapa app: the start page, learning a face, and settings",
     shotNote: "Photo in the app: Eileen Collins, NASA.",
+    guidesTitle: "Guides to logging in on Linux",
+    guidesText: "Answers to what people ask most about faces, fingerprints, keyrings and sudo.",
+    contents: "In this guide",
+    next: "Read next",
+    written: "Written by",
+    updated: "Updated",
+    tryTitle: "Does your laptop have a Windows Hello camera?",
+    tryText: "Sapa is free, and installing it changes nothing about your login until you switch it on.",
     copy: "Copy",
     copied: "Copied",
     safetyTitle: "Read this before you rely on it",
+    safetyLead: "Face unlock is there for convenience. This is what Sapa can and cannot protect, including what we have never tested.",
     safety: [
         ["A strong password is still safer", "Face unlock is there for convenience. Someone who looks very much like you might get in."],
         ["Photos and phone screens are untested", "Sapa is built to refuse faces on screens, because screens do not reflect the infrared light. Printed photos, masks and screens have not been tried for real."],
@@ -190,11 +269,12 @@ const en: typeof id = {
         ["Encrypt your disk", "The keyring password is locked with the TPM chip and used only at the first login. Without disk encryption, someone who steals the laptop can still get at it."],
         ["Everything stays on your laptop", "No picture is saved or sent. Only numbers describing your face are stored."],
     ],
-    license: "MIT license",
+    foot: { site: "Sapa", guides: "Guides", project: "Project", license: "MIT license", security: "Report a security problem", changes: "Changelog" },
     by: "Made by Azvya Erstevan",
     source: "Code on GitHub",
     lostTitle: "This page does not exist",
     lostText: "The address may be mistyped or may have changed.",
+    lostAbout: "This page is not on the Sapa website. Start again from the home page.",
     home: "Back to the home page",
 };
 

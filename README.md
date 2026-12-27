@@ -2,7 +2,7 @@
 
 Face unlock for Linux laptops with a Windows Hello infrared camera. One `.deb` or `.rpm`, set up in an app.
 
-**[sapa.azvya.dev](https://sapa.azvya.dev)** · [Report your laptop](https://github.com/azvyae/sapa/issues/new?template=device.yml) · [Changelog](CHANGELOG.md)
+**[sapa.azvya.dev](https://sapa.azvya.dev)** · [Install](https://sapa.azvya.dev/en/install) · [Guides](https://sapa.azvya.dev/en/guides) · [Report your laptop](https://github.com/azvyae/sapa/issues/new?template=device.yml) · [Changelog](CHANGELOG.md)
 
 *Sapa* is Indonesian for "greet".
 
@@ -43,13 +43,13 @@ Then please [tell others how it went](https://github.com/azvyae/sapa/issues/new?
 
 ## Why another one?
 
-Howdy with linux-enable-ir-emitter often works at first and stops after a reboot. These are the causes, and what Sapa does about them:
+Sapa was made because Howdy 2 with linux-enable-ir-emitter 6 often worked at first and stopped after a reboot. Both got large updates in November 2026 that fix a good part of this, and [this comparison](https://sapa.azvya.dev/en/howdy-alternatives) says when they are the better choice. These are the causes, and what Sapa does about them:
 
 | Problem | What happens | Sapa |
 | --- | --- | --- |
 | Cameras forget the light setting | Many reset it when the camera closes, so setting it once at boot is not enough | Sets it for every scan, looks at the frames, and tries again if they stay dark |
 | Camera numbers move | `/dev/video2` can be another camera after a reboot. `/dev/v4l/by-id` gives the colour and infrared halves the same name | Recognises the camera by USB ID and by its place inside the laptop. Never switches to a different one |
-| App prompts are sandboxed | New polkit versions hide cameras from login modules, so app installs fail | The login module only asks a small system service, which owns the camera |
+| App prompts are sandboxed | New polkit versions hide cameras from login modules, so app installs fail unless that is opened up | The login module only asks a small system service, which owns the camera |
 | Guessing can break cameras | Trying random vendor commands [has erased camera firmware](https://github.com/EmixamPP/linux-enable-ir-emitter/issues/190) | Writes only [Microsoft's documented control](https://learn.microsoft.com/windows-hardware/drivers/stream/uvc-extensions-1-5), with values the camera lists itself |
 
 ## How it works

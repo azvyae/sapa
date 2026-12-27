@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks! Working devices go on the [list](https://sapa.azvya.dev/en/#devices). Reports about devices that fail help just as much.
+        Thanks! Working devices go on the [list](https://sapa.azvya.dev/en/laptops). Reports about devices that fail help just as much.
         Silakan tulis dalam bahasa Indonesia atau Inggris.
   - type: dropdown
     id: result

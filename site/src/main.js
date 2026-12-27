@@ -118,9 +118,10 @@ function lamp(scene) {
     });
 }
 
-// The laptop that changes while you scroll ---------------------------------------------
+// The laptop that shows what the chosen row is about ------------------------------------
+const STAY = 4.6;
 function tour(root) {
-    const rows = $$("li", root);
+    const rows = $$("li button", root);
     const shots = $$(".shot", root);
     const cam = $(".cam", root);
     let now = 0;
@@ -152,12 +153,15 @@ function tour(root) {
         if (i === 4) checking.from($("span", after), { scale: 0.7, ...spring(presets.bouncy) }, "<");
     };
     const show = (i) => {
-        if (i === now) return;
+        if (i === now) return check(i);
         for (const s of shots) s.classList.remove("old");
         shots[now].classList.replace("now", "old");
+        rows[now].removeAttribute("aria-current");
+        rows[now].style.setProperty("--t", 0);
         side = i > now ? 1 : -1;
         now = i;
         shots[i].classList.add("now");
+        rows[i].setAttribute("aria-current", "true");
         push.set(0);
         push.to(1, {
             spring: ios.push,
@@ -167,17 +171,54 @@ function tour(root) {
         });
         check(i);
     };
-    // On a phone the laptop sits on top, and the row just below it is the one being read.
-    const laptop = $(".laptop", root);
-    const line = () => (matchMedia("(max-width: 820px)").matches ? `${laptop.offsetHeight + 170}px` : "58%");
+
+    // It goes on by itself while someone looks, until they choose a row or pause it.
+    let clock;
+    let wanted = !calm.matches;
+    let seen = false;
+    const run = () => {
+        clock?.kill();
+        clock = gsap.fromTo(rows[now], { "--t": 0 }, { "--t": 1, duration: STAY, ease: "none", onComplete: next });
+        settle();
+    };
+    const next = () => {
+        show((now + 1) % rows.length);
+        run();
+    };
+    const pause = document.createElement("button");
+    pause.type = "button";
+    pause.className = "pause";
+    const settle = () => {
+        pause.textContent = wanted ? root.dataset.pause : root.dataset.play;
+        clock?.paused(!wanted || !seen);
+    };
+    pause.addEventListener("click", () => {
+        wanted = !wanted;
+        settle();
+    });
+    $("ol", root).after(pause);
     for (const [i, row] of rows.entries())
-        ScrollTrigger.create({
-            trigger: row,
-            start: () => `top ${line()}`,
-            end: () => `bottom ${line()}`,
-            onToggle: ({ isActive }) => isActive && show(i),
+        row.addEventListener("click", () => {
+            wanted = false;
+            show(i);
+            clock?.kill();
+            clock = gsap.fromTo(row, { "--t": 0 }, { "--t": 1, duration: STAY, ease: "none", onComplete: next, paused: true });
+            row.style.setProperty("--t", 1);
+            settle();
         });
-    ScrollTrigger.create({ trigger: laptop, start: "top 70%", once: true, onEnter: () => check(now) });
+    run();
+    let started = false;
+    ScrollTrigger.create({
+        trigger: root,
+        start: "top 75%",
+        end: "bottom 20%",
+        onToggle: ({ isActive }) => {
+            seen = isActive;
+            if (isActive && !started) check(now);
+            started ||= isActive;
+            settle();
+        },
+    });
 }
 
 // The recorded frames: drag through them ----------------------------------------------------

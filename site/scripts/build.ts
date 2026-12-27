@@ -1,9 +1,11 @@
 // Writes the whole site into ./build: pages, hashed assets, sitemap, robots and headers.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
-import { LANGS, ORIGIN, ROOT } from "../src/copy";
 import { FRAMES, PEAK } from "../src/frames";
-import { homePage, lostPage } from "../src/page";
+import { COPY } from "../src/copy";
+import { GUIDES } from "../src/guides";
+import { corePage, guidePage, lostPage } from "../src/page";
+import { fileOf, LANGS, ORIGIN, type PageKey, PATHS, shareImage, UPDATED } from "../src/site";
 
 const SITE = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(SITE, path));
@@ -19,6 +21,17 @@ const HEADERS = `/*
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 `;
+
+/** The site in a few lines, for programs that read rather than look. */
+const overview = () =>
+    `# Sapa\n\n> ${COPY.en.pages.home.description}\n${LANGS.flatMap((lang) => {
+        const t = COPY[lang];
+        const pages = (Object.keys(PATHS) as PageKey[]).map((key) => [t.pages[key].title, PATHS[key][lang], t.pages[key].description]);
+        const guides = GUIDES[lang].map((g) => [g.h1, g.path, g.description]);
+        const list = (rows: string[][]) => rows.map(([name, path, about]) => `- [${name}](${ORIGIN}${path}): ${about}`).join("\n");
+        const name = { id: "Bahasa Indonesia", en: "English" }[lang];
+        return [`\n## ${name}\n\n${list(pages)}\n`, `\n## ${t.nav.guides} (${name})\n\n${list(guides)}\n`];
+    }).join("")}`;
 
 /** The whole site, as the path of each file and what is in it. */
 export async function render(): Promise<Map<string, string | Uint8Array>> {
@@ -48,16 +61,23 @@ export async function render(): Promise<Map<string, string | Uint8Array>> {
 
     const version = /^version = "(.+)"$/m.exec(read("../Cargo.toml").toString())?.[1];
     if (!version) throw new Error("No version in Cargo.toml");
+    const places: [path: string, updated: string][] = [];
+    const add = (path: string, updated: string, html: string) => {
+        files.set(fileOf(path), html);
+        files.set(shareImage(path), read(`src/assets${shareImage(path)}`));
+        places.push([path, updated]);
+    };
     for (const lang of LANGS) {
-        files.set(`${ROOT[lang]}index.html`, homePage(lang, asset, version));
-        files.set(`${ROOT[lang]}404.html`, lostPage(lang, asset, version));
-        files.set(`/og-${lang}.png`, read(`src/assets/og-${lang}.png`));
+        for (const key of Object.keys(PATHS) as PageKey[])
+            add(PATHS[key][lang], UPDATED, corePage(key, lang, asset, version));
+        for (const guide of GUIDES[lang]) add(guide.path, guide.updated, guidePage(guide, asset));
+        files.set(`${PATHS.home[lang]}404.html`, lostPage(lang, asset));
     }
-    const alternates = LANGS.map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${ORIGIN}${ROOT[l]}"/>`).join("");
     files.set(
         "/sitemap.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${LANGS.map((l) => `<url><loc>${ORIGIN}${ROOT[l]}</loc>${alternates}</url>`).join("")}</urlset>\n`,
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${places.map(([path, updated]) => `<url><loc>${ORIGIN}${path}</loc><lastmod>${updated}</lastmod></url>`).join("")}</urlset>\n`,
     );
+    files.set("/llms.txt", overview());
     files.set("/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
     files.set("/_headers", HEADERS);
     return files;
