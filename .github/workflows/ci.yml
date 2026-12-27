@@ -27,7 +27,7 @@ jobs:
       - run: scripts/fetch-models.sh
       - run: cargo fmt --check
       - run: shellcheck scripts/*.sh packaging/postinst packaging/prerm packaging/postrm
-      - run: cargo clippy --locked --workspace --tests -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
   # Built on the oldest supported Ubuntu, so the binaries run on newer ones too.

@@ -46,6 +46,8 @@ pub enum Event<'a> {
 const MIN_WIDTH: f32 = 50.0;
 /// How far the nose has to move against the straight look to count as turned.
 const TURN: f32 = 0.10;
+/// The camera needs this long to settle its exposure.
+const SETTLE: Duration = Duration::from_millis(1200);
 /// Samples of one person under one light stay well above this.
 const SAME_PERSON: f32 = 0.55;
 
@@ -60,6 +62,7 @@ pub fn enroll(
     let mut gate = Gate::new(profile.pattern);
     let total: usize = Step::ALL.iter().map(|s| s.samples()).sum();
     let mut samples: Vec<Embedding> = Vec::new();
+    let opened = Instant::now();
     let (mut neutral_turn, mut neutral_width, mut side) = (0.0f32, 0.0f32, 0.0f32);
 
     for step in Step::ALL {
@@ -75,6 +78,10 @@ pub fn enroll(
                 bail!("No clear picture for 40 seconds. Sit about an arm's length away, without strong sun behind you, and try again.");
             }
             let Some(frame) = gate.pass(session.frame()?) else { continue };
+            if opened.elapsed() < SETTLE {
+                show(Event::Frame(&frame, None));
+                continue;
+            }
             let faces = vision.detect(&frame)?;
             let face = faces.first().filter(|f| f.score > 0.75);
             show(Event::Frame(&frame, face));

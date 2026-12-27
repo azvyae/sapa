@@ -26,6 +26,10 @@ fn finds_the_light_and_recognises_who_sits_there() {
         while scores.len() < 5 {
             assert!(start.elapsed() < Duration::from_secs(8), "no face within 8 seconds");
             let Some(g) = gate.pass(s.frame().unwrap()) else { continue };
+            // Enrolment waits for the exposure to settle; later rounds match right away.
+            if round == 0 && start.elapsed() < Duration::from_millis(1200) {
+                continue;
+            }
             let t = Instant::now();
             let faces = v.detect(&g).unwrap();
             let Some(f) = faces.first() else { continue };
