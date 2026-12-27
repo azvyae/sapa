@@ -147,7 +147,7 @@ fn explain(reason: &str) -> Option<&'static str> {
         "no-face" => "No face in view",
         "no-light" => "The infrared light did not come on",
         "locked" => "Too many failed face checks, use your password once",
-        "remote" => "Your face counts only at this computer, and not while a remote login is open",
+        "remote" => "Your face counts only at this computer, and not during a remote login",
         "camera-busy" => "The infrared camera is in use",
         "camera-missing" => "The infrared camera is not available",
         _ => return None,

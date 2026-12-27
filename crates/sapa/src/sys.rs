@@ -162,12 +162,15 @@ pub fn cgroup(pid: i32) -> io::Result<String> {
 /// Used where a yes gives rights to whoever asked. In doubt the answer is no and
 /// the password prompt follows.
 pub fn sits_here(uid: u32, cgroup: &str, logins: &[Login]) -> bool {
-    let own = || logins.iter().filter(|l| l.uid == Some(uid) && l.person && !l.closing);
+    let own = || logins.iter().filter(|l| l.uid == Some(uid) && l.person);
     // A remote login can start programs beside the local ones, type into a local terminal, and
-    // have polkit ask through the desktop. So while there is one, or one without a seat, no face counts.
+    // have polkit ask through the desktop. So while there is one, or one without a seat, no face
+    // counts. That includes one that is closing: something it left behind still runs, and
+    // someone may still be connected through it.
     if own().any(|l| l.remote || !l.seat) {
         return false;
     }
+    let own = || own().filter(|l| !l.closing);
     match place(cgroup) {
         Place::Session(owner, id) => owner == uid && own().any(|l| l.id == id && l.active),
         Place::Manager(owner) => owner == uid && own().any(|l| l.active),
@@ -220,6 +223,9 @@ mod tests {
         // A tunnel or a remote desktop that does not call itself remote has no seat.
         let tunnel = SSH.replace("REMOTE=1", "REMOTE=0");
         assert!(!sits_here(1000, APP, &list(&[("91", LOCAL), ("95", &tunnel)])));
+        // Disconnected, but a reverse shell or mosh from it is still running.
+        let left = SSH.replace("STATE=active", "STATE=closing");
+        assert!(!sits_here(1000, APP, &list(&[("91", LOCAL), ("95", &left)])));
         // Only a manager session beside the remote one.
         assert!(!sits_here(1000, APP, &list(&[("1", MANAGER), ("95", SSH)])));
         // The remote session has ended but its process lives on.

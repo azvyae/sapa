@@ -47,18 +47,14 @@ fn migrate() -> Result<()> {
         }
         store::save_camera(&p)
     };
-    let vaults = || -> Result<()> {
-        for e in std::fs::read_dir(store::VAULT).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Some(uid) = name.strip_suffix(".cred").and_then(|n| n.parse().ok()) else { continue };
-            match sys::name_of(uid) {
-                Some(user) => vault::migrate(uid, &user)?,
-                None => std::fs::remove_file(e.path())?,
-            }
-        }
-        Ok(())
-    };
-    let done = [camera(), store::save_config(&store::config()), vaults()];
+    let vaults = std::fs::read_dir(store::VAULT).into_iter().flatten().flatten().filter_map(|e| {
+        let uid = e.file_name().to_string_lossy().strip_suffix(".cred")?.parse().ok()?;
+        Some(match sys::name_of(uid) {
+            Some(user) => vault::migrate(uid, &user),
+            None => std::fs::remove_file(e.path()).map_err(Into::into),
+        })
+    });
+    let done: Vec<Result<()>> = [camera(), store::save_config(&store::config())].into_iter().chain(vaults).collect();
     let problems: Vec<String> = done.into_iter().filter_map(|r| Some(format!("{:#}", r.err()?))).collect();
     if !problems.is_empty() {
         bail!("{}", problems.join("; "));

@@ -76,6 +76,7 @@ su budi -c 'ssh -o StrictHostKeyChecking=no localhost sleep 60' </dev/null >/dev
 for _ in $(seq 50); do grep -aqs '^REMOTE=1' $(find /run/systemd/sessions -type f) && break; sleep 0.1; done
 no "the console during an SSH login" at_console "$asks"
 pkill -u budi -x ssh || true
+pkill -u budi -x sleep || true
 wait || true
 sleep 1
 yes "the console after SSH has ended" at_console "$asks"
@@ -83,5 +84,10 @@ yes "the console after SSH has ended" at_console "$asks"
 # A program left behind by an SSH login.
 left() { over_ssh "nohup sh -c 'sleep 2; $asks' > /dev/null 2>&1 < /dev/null &"; sleep 3; }
 no "a program left running by SSH" left
+# The same through the service manager. Its request no longer shows where it came from.
+left_job() { over_ssh "nohup sh -c 'sleep 2; XDG_RUNTIME_DIR=/run/user/$budi $via_manager' > /dev/null 2>&1 < /dev/null &"; sleep 3; }
+no "a job started by what SSH left running" left_job
+sleep 1
+yes "the console once nothing of SSH is left" at_console "$asks"
 
 echo "PASSED: sessions on $(. /etc/os-release; echo "$PRETTY_NAME")"
