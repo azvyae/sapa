@@ -5,7 +5,7 @@ const id = {
         home: {
             title: "Sapa, face unlock Linux pakai kamera Windows Hello",
             description:
-                "Login, buka layar terkunci, sudo, dan pasang aplikasi di Ubuntu, Debian, dan Fedora pakai wajah. Gratis, untuk laptop dengan kamera Windows Hello.",
+                "Login, buka layar terkunci, sudo, dan pasang aplikasi di Ubuntu, Debian, Fedora, dan Arch pakai wajah. Gratis, untuk laptop berkamera Windows Hello.",
         },
         how: {
             title: "Cara kerja Sapa: dari lampu inframerah sampai login",
@@ -18,9 +18,9 @@ const id = {
                 "Cari model laptop atau webcam lu di daftar kamera Windows Hello yang jalan di Linux, cek statusnya, lalu laporkan hasil di laptop lu sendiri.",
         },
         install: {
-            title: "Pasang Sapa di Ubuntu, Debian, Fedora, dan Red Hat",
+            title: "Pasang Sapa di Ubuntu, Debian, Fedora, Red Hat, dan Arch",
             description:
-                "Unduh file .deb atau .rpm, jalankan satu perintah, lalu kenalkan wajah lu. Ada juga cara memeriksa unduhan, memperbarui, dan menghapusnya.",
+                "Unduh paket .deb, .rpm, atau Arch, jalankan satu perintah, lalu kenalkan wajah lu. Ada juga cara memeriksa unduhan, memperbarui, dan menghapusnya.",
         },
         safety: {
             title: "Keamanan Sapa: yang dijaga dan yang belum dites",
@@ -44,7 +44,7 @@ const id = {
     download: "Pasang Sapa",
     check: "Cek laptop lu",
     report: "Laporkan laptop lu",
-    needs: "Gratis dan open source. Untuk Ubuntu, Debian, Fedora, dan Red Hat di prosesor Intel atau AMD 64-bit.",
+    needs: "Gratis dan open source. Untuk Ubuntu, Debian, Fedora, Red Hat, dan Arch di prosesor Intel atau AMD 64-bit.",
     off: "Lampu mati",
     on: "Lampu nyala",
     hello: "Halo, Budi",
@@ -67,7 +67,7 @@ const id = {
     howPage: "Cara kerja Sapa",
     howTitle: "Lampunya dinyalakan ulang di setiap scan",
     howText:
-        "Kamera Windows Hello melupakan setelan lampu inframerah begitu ditutup. Itu salah satu sebab face unlock di Linux berhenti jalan setelah restart. Sapa menyetelnya setiap kali lu mau masuk, lalu mengecek dari gambarnya apakah lampunya benar nyala.",
+        "Kamera butuh lampu inframerah buat melihat wajah lu. Windows menyalakannya, Linux nggak. Kalau lu nyalakan sendiri, banyak kamera mengembalikannya ke mati begitu ditutup, jadi face unlock berhenti jalan setelah restart. Sapa menyalakannya sebelum setiap scan, lalu mengecek dari gambarnya apakah benar nyala.",
     chartTitle: "Kecerahan 24 frame pertama setelah kamera dibuka",
     chartNote:
         "Direkam di Lenovo Yoga Pro 7 14IRH8, dalam skala 0 sampai 255. Lampunya kedip, jadi frame terang dan gelap bergantian. Sapa mengenali wajah dari frame yang terang.",
@@ -107,6 +107,7 @@ const id = {
     systems: [
         { name: "Ubuntu dan Debian", from: "Ubuntu 24.04 atau Debian 13 ke atas", file: "Unduh .deb", command: "sudo apt install ./sapa_*_amd64.deb" },
         { name: "Fedora dan Red Hat", from: "Fedora 44 ke atas, RHEL 10, AlmaLinux 10, Rocky Linux 10", file: "Unduh .rpm", command: "sudo dnf install ./sapa-*.x86_64.rpm" },
+        { name: "Arch Linux", from: "Arch, dan turunannya yang memakai file login bawaan Arch", file: "Unduh paket Arch", command: "sudo pacman -U sapa-*-x86_64.pkg.tar.zst" },
     ],
     installNote: "Login lu baru berubah setelah lu menyalakan face unlock di aplikasinya.",
     shot: "Tiga layar aplikasi Sapa: halaman awal, pengenalan wajah, dan pengaturan",
@@ -144,7 +145,7 @@ const en: typeof id = {
         home: {
             title: "Sapa, face unlock for Linux with Windows Hello cameras",
             description:
-                "Log in, unlock the screen, use sudo and install apps on Ubuntu, Debian and Fedora with your face. Free, for laptops with a Windows Hello camera.",
+                "Log in, unlock the screen, use sudo and install apps on Ubuntu, Debian, Fedora and Arch with your face. Free, for laptops with a Windows Hello camera.",
         },
         how: {
             title: "How Sapa works: from infrared light to login on Linux",
@@ -157,9 +158,9 @@ const en: typeof id = {
                 "Search your laptop or webcam in the list of Windows Hello cameras known to work on Linux, see its status, and report how yours turned out.",
         },
         install: {
-            title: "Install Sapa on Ubuntu, Debian, Fedora and Red Hat",
+            title: "Install Sapa on Ubuntu, Debian, Fedora, Red Hat and Arch",
             description:
-                "Download the .deb or .rpm, run one command and let Sapa learn your face. Also here: how to check the download, update it and remove it again.",
+                "Download the .deb, .rpm or Arch package, run one command and let Sapa learn your face. Also: how to check the download, update it and remove it again.",
         },
         safety: {
             title: "Sapa security: what it protects and what is untested",
@@ -183,7 +184,7 @@ const en: typeof id = {
     download: "Install Sapa",
     check: "Check your laptop",
     report: "Report your laptop",
-    needs: "Free and open source. For Ubuntu, Debian, Fedora and Red Hat on 64-bit Intel or AMD.",
+    needs: "Free and open source. For Ubuntu, Debian, Fedora, Red Hat and Arch on 64-bit Intel or AMD.",
     off: "Light off",
     on: "Light on",
     hello: "Hello, Budi",
@@ -206,7 +207,7 @@ const en: typeof id = {
     howPage: "How Sapa works",
     howTitle: "The light is switched on again for every scan",
     howText:
-        "Windows Hello cameras forget their infrared light setting as soon as they close. That is one reason why face unlock on Linux stops working after a restart. Sapa sets it each time you want in, then checks in the picture that the light is really on.",
+        "The camera needs an infrared light to see your face. Windows switches it on, Linux does not. If you switch it on yourself, many cameras reset it as soon as they close, so face unlock stops working after a restart. Sapa switches it on before every scan, then checks in the picture that it is really on.",
     chartTitle: "Brightness of the first 24 frames after the camera opens",
     chartNote:
         "Recorded on a Lenovo Yoga Pro 7 14IRH8, on a scale from 0 to 255. The light blinks, so bright and dark frames take turns. Sapa recognises faces in the bright ones.",
@@ -246,6 +247,7 @@ const en: typeof id = {
     systems: [
         { name: "Ubuntu and Debian", from: "Ubuntu 24.04 or Debian 13 and newer", file: "Download .deb", command: "sudo apt install ./sapa_*_amd64.deb" },
         { name: "Fedora and Red Hat", from: "Fedora 44 and newer, RHEL 10, AlmaLinux 10, Rocky Linux 10", file: "Download .rpm", command: "sudo dnf install ./sapa-*.x86_64.rpm" },
+        { name: "Arch Linux", from: "Arch, and systems based on it that keep its login files", file: "Download for Arch", command: "sudo pacman -U sapa-*-x86_64.pkg.tar.zst" },
     ],
     installNote: "Your login only changes once you switch face unlock on in the app.",
     shot: "Three screens of the Sapa app: the start page, learning a face, and settings",

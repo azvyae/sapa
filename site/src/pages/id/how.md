@@ -11,7 +11,7 @@ Kalau salah satu langkah gagal, kolom password biasa muncul. Seluruh scan berhen
 
 ## Kenapa kameranya dipegang service
 
-Ubuntu, Debian, dan Fedora yang baru menjalankan jendela hak admin di ruang tertutup yang nggak bisa melihat kamera. Modul login yang membuka kamera sendiri akan gagal di situ. Di Fedora dan Red Hat, SELinux juga melarang layar login membuka kamera.
+Ubuntu, Debian, Fedora, dan Arch yang baru menjalankan jendela hak admin di ruang tertutup yang nggak bisa melihat kamera. Modul login yang membuka kamera sendiri akan gagal di situ. Di Fedora dan Red Hat, SELinux juga melarang layar login membuka kamera.
 
 Sapa menyerahkan kamera ke satu service sistem. Programnya cuma boleh memakai kamera dan chip TPM, tanpa akses internet dan tanpa akses ke folder pribadi lu.
 
@@ -25,5 +25,6 @@ Kalau password lu berubah, Sapa mencatat yang baru begitu lu login dengannya. Ba
 
 - **Ubuntu dan Debian** memakai `pam-auth-update`, alat bawaan mereka.
 - **Fedora dan Red Hat** memakai `authselect`. Sapa membuat profil sendiri berdasarkan profil lu, dan mengembalikan yang lama saat dimatikan.
+- **Arch** nggak punya alat seperti itu. Sapa menambahkan tiga baris ke `/etc/pam.d/system-auth`, dan mencabutnya lagi saat dimatikan, sampai filenya sama persis seperti semula.
 
 File yang pernah lu ubah dengan tangan nggak ditimpa. Kodenya bisa dibaca di [GitHub](https://github.com/azvyae/sapa).

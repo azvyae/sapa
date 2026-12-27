@@ -11,7 +11,7 @@ If any step fails, the usual password field appears. The whole scan ends by itse
 
 ## Why a service holds the camera
 
-Recent versions of Ubuntu, Debian and Fedora run admin prompts in a closed room that cannot see cameras. A login module that opens the camera itself fails there. On Fedora and Red Hat, SELinux also keeps the login screen away from cameras.
+Recent versions of Ubuntu, Debian, Fedora and Arch run admin prompts in a closed room that cannot see cameras. A login module that opens the camera itself fails there. On Fedora and Red Hat, SELinux also keeps the login screen away from cameras.
 
 Sapa leaves the camera to a single system service. That program may use the camera and the TPM chip, and has no access to the internet or to your home folder.
 
@@ -25,5 +25,6 @@ When your password changes, Sapa learns the new one as soon as you log in with i
 
 - **Ubuntu and Debian** use their own tool, `pam-auth-update`.
 - **Fedora and Red Hat** use `authselect`. Sapa makes a profile based on yours and brings the old one back when you switch it off.
+- **Arch** has no such tool. Sapa adds three lines to `/etc/pam.d/system-auth` and takes them out again when you switch it off, so the file is exactly what it was.
 
 Files you have edited by hand are not overwritten. You can read the code on [GitHub](https://github.com/azvyae/sapa).

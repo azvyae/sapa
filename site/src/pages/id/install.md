@@ -12,9 +12,9 @@ Lebih suka terminal? Urutannya `sudo sapa scan`, `sudo sapa add`, `sudo sapa tes
 
 - Laptop dengan kamera inframerah Windows Hello yang tersambung lewat USB. Cek di [daftar laptop](/laptop).
 - Prosesor Intel atau AMD 64-bit.
-- Ubuntu 24.04, Debian 13, Fedora 44, atau Red Hat Enterprise Linux 10, atau yang lebih baru.
+- Ubuntu 24.04, Debian 13, Fedora 44, atau Red Hat Enterprise Linux 10, atau yang lebih baru. Arch Linux juga bisa.
 
-Untuk Fedora dan Red Hat, layar login, konsol, `sudo`, jendela hak admin, keyring, dan SELinux sudah kami tes, tapi belum dengan kamera sungguhan. Kalau lu mencobanya, [ceritakan hasilnya](https://github.com/azvyae/sapa/issues/new?template=device.yml).
+Untuk Fedora, Red Hat, dan Arch, login, `sudo`, jendela hak admin, dan keyring sudah kami tes, tapi belum dengan kamera sungguhan. Kalau lu mencobanya, [ceritakan hasilnya](https://github.com/azvyae/sapa/issues/new?template=device.yml).
 
 ## Periksa unduhan lu
 
@@ -24,7 +24,7 @@ Setiap rilis punya bukti bahwa GitHub membuatnya dari kode yang terbuka. Dengan 
 gh attestation verify sapa_*_amd64.deb --repo azvyae/sapa
 ```
 
-Ganti nama filenya dengan `sapa-*.x86_64.rpm` di Fedora. File `.rpm` nggak punya tanda tangan GPG, dan `dnf` akan memberi tahu soal itu.
+Di Fedora dan Arch, ganti nama filenya dengan paket yang lu unduh. File `.rpm` nggak punya tanda tangan GPG, dan `dnf` akan memberi tahu soal itu.
 
 ## Memperbarui
 
@@ -48,6 +48,12 @@ Hapus dari Fedora atau Red Hat:
 
 ```sh
 sudo dnf remove sapa
+```
+
+Hapus dari Arch:
+
+```sh
+sudo pacman -R sapa
 ```
 
 Pengaturan login lu kembali seperti semula. Data wajah dan password yang tersimpan ikut dihapus.

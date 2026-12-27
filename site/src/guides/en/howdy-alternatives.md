@@ -11,9 +11,9 @@ I make Sapa, so read this with that in mind. Everything about the others comes f
 
 ## Side by side
 
-| | Howdy 3.0.2 | Biopass 2 | Sapa 1.1 |
+| | Howdy 3.0.2 | Biopass 2 | Sapa 1.2 |
 | --- | --- | --- | --- |
-| Systems | Ubuntu, Debian, Arch, Fedora, openSUSE | Debian, Ubuntu, Fedora, Arch | Ubuntu 24.04+, Debian 13+, Fedora 44+, RHEL 10 |
+| Systems | Ubuntu, Debian, Arch, Fedora, openSUSE | Debian, Ubuntu, Fedora, Arch | Ubuntu 24.04+, Debian 13+, Fedora 44+, RHEL 10, Arch |
 | ARM | Yes | Yes | No |
 | Fingerprint | No | Yes | No, but works beside the system's own |
 | Setup app | Yes, `howdy-gtk` | Yes | Yes |
@@ -24,7 +24,7 @@ I make Sapa, so read this with that in mind. Everything about the others comes f
 
 ## When Howdy is the better choice
 
-Pick Howdy if you use Arch or openSUSE, have an ARM laptop, or want something thousands of people have used for years. After a long quiet stretch it got a big update: version 3.0 came out in November 2026 with a graphical app, a rewritten login module, SELinux rules and fixes for newer Python versions.
+Pick Howdy if you use openSUSE or an older system, have an ARM laptop, or want something thousands of people have used for years. After a long quiet stretch it got a big update: version 3.0 came out in November 2026 with a graphical app, a rewritten login module, SELinux rules and fixes for newer Python versions.
 
 It also gives you more to tune. You can choose the camera, set a rotation for sideways sensors and change how strict it is.
 

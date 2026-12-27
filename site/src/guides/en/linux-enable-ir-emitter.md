@@ -11,7 +11,7 @@ The infrared light stays off because most cameras wait for a command that only W
 
 There are two separate reasons.
 
-**The camera forgets.** Many of them drop the setting as soon as the last program closes the camera. Sending the command once at startup is then useless, because it is gone before you reach the login screen. The command has to come right before each scan.
+**The camera resets the light.** Many of them drop the setting as soon as the last program closes the camera. Sending the command once at startup is then useless, because it is gone before you reach the login screen. The command has to come right before each scan.
 
 This is what it looks like on a Lenovo Yoga Pro 7 when the light is set again each time:
 

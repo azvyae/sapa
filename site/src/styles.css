@@ -160,8 +160,8 @@ tbody th{font-weight:700;font-size:1.06rem}td{white-space:nowrap}
 .cmd code{overflow-x:auto;white-space:nowrap;scrollbar-width:none;font-size:1rem}
 
 .install{background:var(--ink);color:#fff}
-.systems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(28px,5vw,80px);margin-top:clamp(24px,3vw,40px)}
-.systems>div{display:grid;gap:12px;align-content:start;justify-items:start}.systems h3{font-size:1.6rem;font-weight:800}.systems p{color:var(--haze);min-height:1.5em}.systems .cmd{width:100%}
+.systems{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,3vw,48px);margin-top:clamp(24px,3vw,40px)}
+.systems>div{display:grid;gap:12px;align-content:start;justify-items:start}.systems h3{font-size:1.6rem;font-weight:800}.systems p{color:var(--haze);min-height:3.1em}.systems .cmd{width:100%}.systems .cmd code{white-space:normal;overflow-wrap:anywhere;line-height:1.35;padding:7px 0}
 .install .btn{background:var(--coral);color:var(--ink)}.install .btn:hover{background:#ff8a85}
 .install .cmd{background:#362a47}.install .cmd button{background:#544270}
 .intro+.install .systems{margin-top:0}
@@ -210,7 +210,7 @@ html{scroll-behavior:smooth}
 }
 @keyframes led{50%{opacity:.25}}
 @media (max-width:1160px){.wide-menu{display:none}.small-menu{display:block}.columns{grid-template-columns:repeat(3,minmax(0,1fr))}.about{grid-column:1/-1}}
-@media (max-width:1080px){.list,.split{grid-template-columns:minmax(0,1fr)}.ask{position:static}.reading .titles{grid-template-columns:minmax(0,1fr)}
+@media (max-width:1080px){.systems{grid-template-columns:minmax(0,1fr)}.systems p{min-height:0}.list,.split{grid-template-columns:minmax(0,1fr)}.ask{position:static}.reading .titles{grid-template-columns:minmax(0,1fr)}
 .sheet{grid-template-columns:minmax(0,48rem);gap:22px}.part{grid-template-columns:minmax(0,1fr)}.side{display:none}.contents{display:block;border-radius:16px;background:var(--blush);padding:0 18px}.contents summary{line-height:52px;font-weight:700;cursor:pointer}.contents ul{padding-bottom:14px}}
 @media (max-width:820px){
 .top{gap:8px;height:66px}.kofi{width:44px;padding:0;justify-content:center}.kofi span{display:none}.tools{gap:5px}

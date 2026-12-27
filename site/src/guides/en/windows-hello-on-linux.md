@@ -40,9 +40,9 @@ Windows avoids this with a chip called the TPM. Linux can do it as well: the too
 
 ## Which tool to pick
 
-- **Howdy** is the best known one and runs on the most systems, including Arch, Fedora and ARM.
+- **Howdy** is the best known one and runs on the most systems, including openSUSE and ARM laptops.
 - **Biopass** handles face and fingerprint in one app.
-- **Sapa** is ours. It is one file for Ubuntu, Debian, Fedora or Red Hat, switches the lamp on again for every scan, and works in app prompts without extra setup.
+- **Sapa** is ours. It is one file for Ubuntu, Debian, Fedora, Red Hat or Arch, switches the lamp on again for every scan, and works in app prompts without extra setup.
 
 The [comparison of Howdy alternatives](/en/howdy-alternatives) goes through them with their weak spots, ours included.
 

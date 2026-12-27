@@ -36,9 +36,9 @@ Windows mengatasinya dengan chip TPM. Di Linux juga bisa: password dikunci denga
 
 ## Pilih yang mana?
 
-- **Howdy** paling terkenal dan jalan di paling banyak sistem, termasuk Arch dan laptop ARM. Versi 3 baru keluar November 2026.
+- **Howdy** paling terkenal dan jalan di paling banyak sistem, termasuk openSUSE dan laptop ARM. Versi 3 baru keluar November 2026.
 - **Biopass** menggabungkan wajah dan sidik jari dalam satu aplikasi.
-- **Sapa** buatan gw. Satu file untuk Ubuntu, Debian, Fedora, atau Red Hat, lampunya dinyalakan ulang di setiap scan, dan jendela hak admin langsung jalan. Umurnya masih muda, dan kameranya baru dites di satu laptop.
+- **Sapa** buatan gw. Satu file untuk Ubuntu, Debian, Fedora, Red Hat, atau Arch, lampunya dinyalakan ulang di setiap scan, dan jendela hak admin langsung jalan. Umurnya masih muda, dan kameranya baru dites di satu laptop.
 
 Kalau lu pakai Ubuntu, lanjut ke [cara pasang face unlock di Ubuntu](/face-unlock-ubuntu).
 
