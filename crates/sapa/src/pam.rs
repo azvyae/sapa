@@ -1,7 +1,9 @@
 //! Turns face unlock on and off in the login settings, through the tool the system has for that:
-//! `pam-auth-update` on Debian and Ubuntu, `authselect` on Fedora and Red Hat.
+//! `pam-auth-update` on Debian and Ubuntu, `authselect` on Fedora and Red Hat. Arch has no such
+//! tool, so there three lines go into the one file every login reads, and come out again.
 
 use anyhow::{bail, ensure, Context, Result};
+use std::ffi::CStr;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -17,29 +19,118 @@ const PROFILE_DIR: &str = "/etc/authselect/custom/sapa";
 /// Remembers which profile that was.
 const BASE: &str = "/etc/authselect/custom/sapa/sapa-base";
 
-pub fn uses_authselect() -> bool {
-    !Path::new(DEBIAN_TOOL).exists() && Path::new(FEDORA_TOOL).exists()
+const ARCH_FILE: &str = "/etc/pam.d/system-auth";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Debian,
+    Fedora,
+    Arch,
+}
+
+fn way() -> Way {
+    if Path::new(DEBIAN_TOOL).exists() {
+        Way::Debian
+    } else if Path::new(FEDORA_TOOL).exists() {
+        Way::Fedora
+    } else {
+        Way::Arch
+    }
+}
+
+/// The groups whose members polkit treats as administrators here.
+pub fn admin_groups() -> &'static [&'static CStr] {
+    match way() {
+        Way::Debian => &[c"sudo", c"admin"],
+        Way::Fedora | Way::Arch => &[c"wheel"],
+    }
 }
 
 fn has_face_check(file: &str) -> bool {
-    fs::read_to_string(file)
-        .is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("auth") && l.contains("pam_sapa.so")))
+    fs::read_to_string(file).is_ok_and(|t| {
+        t.lines().any(|l| l.trim_start().trim_start_matches('-').starts_with("auth") && l.contains("pam_sapa.so"))
+    })
 }
 
 pub fn enabled() -> bool {
-    if uses_authselect() {
-        FEDORA_FILES.iter().all(|f| has_face_check(f))
-    } else {
-        has_face_check(DEBIAN_FILE)
+    match way() {
+        Way::Debian => has_face_check(DEBIAN_FILE),
+        Way::Fedora => FEDORA_FILES.iter().all(|f| has_face_check(f)),
+        Way::Arch => has_face_check(ARCH_FILE),
     }
 }
 
 pub fn set(on: bool) -> Result<()> {
-    match (uses_authselect(), on) {
-        (true, true) => authselect_on(),
-        (true, false) => authselect_off(),
-        (false, _) => pam_auth_update(on),
+    match (way(), on) {
+        (Way::Debian, _) => pam_auth_update(on),
+        (Way::Fedora, true) => authselect_on(),
+        (Way::Fedora, false) => authselect_off(),
+        (Way::Arch, _) => edit_directly(on),
     }
+}
+
+fn edit_directly(on: bool) -> Result<()> {
+    let path = Path::new(ARCH_FILE);
+    if !path.exists() && !on {
+        return Ok(());
+    }
+    let now = fs::read_to_string(path).with_context(|| format!("read {ARCH_FILE}"))?;
+    let without: String = now.split_inclusive('\n').filter(|l| !l.contains("pam_sapa.so")).collect();
+    let new = if on {
+        ensure!(!path.is_symlink(), UNKNOWN);
+        add_face_lines(&without).context(UNKNOWN)?
+    } else {
+        without
+    };
+    if new != now {
+        crate::store::write_atomic(path, new.as_bytes(), 0o644)?;
+    }
+    ensure!(enabled() == on, "The login settings did not change");
+    Ok(())
+}
+
+const UNKNOWN: &str = "/etc/pam.d/system-auth is not the one Arch Linux ships, or it requires a second step such as a \
+    security key. Sapa leaves it alone, because a face could otherwise skip that step.";
+
+/// Adds our lines to Arch's system-auth.
+///
+/// Other files include this one and go on after it, for example to open the keyring. So a face must
+/// not end the login there. It jumps to where a correct password would arrive.
+fn add_face_lines(original: &str) -> Option<String> {
+    let lines: Vec<&str> = original.split_inclusive('\n').collect();
+    let kind = |l: &str| l.split_whitespace().next().unwrap_or("").trim_start_matches('-').to_string();
+    let control = |l: &str| l.split_whitespace().nth(1).unwrap_or("").to_string();
+    let required = |l: &str| matches!(control(l).as_str(), "required" | "requisite");
+    let auth: Vec<usize> = (0..lines.len()).filter(|&i| kind(lines[i]) == "auth").collect();
+    // Checks everyone has to pass come first and stay first.
+    let start = auth.iter().position(|&i| !required(lines[i]))?;
+    let goal = start + auth[start..].iter().position(|&i| lines[i].contains("pam_permit.so"))?;
+    let skipped: Vec<&str> = auth[start..goal].iter().map(|&i| lines[i]).collect();
+    let known = |l: &&str| {
+        ["pam_systemd_home.so", "pam_unix.so", "pam_faillock.so", "pam_fprintd.so"].iter().any(|m| l.contains(m))
+    };
+    if !skipped.iter().all(|l| known(l) && !required(l) && !matches!(control(l).as_str(), "include" | "substack"))
+        || !skipped.iter().any(|l| l.contains("pam_unix.so"))
+        || !skipped.last()?.contains("default=die")
+    {
+        return None;
+    }
+    let after_password = (0..lines.len()).rfind(|&i| kind(lines[i]) == "password")?;
+    let mut out = String::new();
+    for (i, l) in lines.iter().enumerate() {
+        if i == auth[start] {
+            out += &format!("-auth      {:<28}pam_sapa.so\n", format!("[success={} default=ignore]", skipped.len()));
+        }
+        out += l;
+        if i == auth[goal] {
+            // Reached only with a correct password or an accepted face.
+            out += &format!("-auth      {:<28}pam_sapa.so          password-accepted\n", "optional");
+        }
+        if i == after_password {
+            out += &format!("-password  {:<28}pam_sapa.so\n", "optional");
+        }
+    }
+    Some(out)
 }
 
 fn run(tool: &str, args: &[&str]) -> Result<Output> {
@@ -158,10 +249,13 @@ fn authselect_off() -> Result<()> {
 
 /// Brings our copy up to date after an update of authselect or Sapa.
 pub fn refresh() -> Result<()> {
-    if uses_authselect() && selected().is_ok_and(|(p, _)| p == PROFILE) && write_profile()? {
-        authselect(&["apply-changes"])?;
+    match way() {
+        Way::Fedora if selected().is_ok_and(|(p, _)| p == PROFILE) && write_profile()? => {
+            authselect(&["apply-changes"]).map(|_| ())
+        }
+        Way::Arch if enabled() => edit_directly(true),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Writes the three changed files. Returns whether anything is different now.
@@ -298,6 +392,57 @@ session required pam_unix.so
                 assert!(l.ends_with(r#"{exclude if "with-smartcard-required" or "with-pam-u2f-2fa"}"#), "{l}");
             }
         }
+    }
+
+    /// As shipped by pambase 20260616, shortened.
+    const ARCH: &str = "#%PAM-1.0
+
+auth       required                    pam_faillock.so      preauth
+# Optionally use requisite above.
+-auth      [success=2 default=ignore]  pam_systemd_home.so
+auth       [success=1 default=bad]     pam_unix.so          try_first_pass nullok
+auth       [default=die]               pam_faillock.so      authfail
+auth       optional                    pam_permit.so
+auth       required                    pam_env.so
+auth       required                    pam_faillock.so      authsucc
+
+account    required                    pam_unix.so
+
+-password  [success=1 default=ignore]  pam_systemd_home.so
+password   required                    pam_unix.so          try_first_pass nullok shadow
+password   optional                    pam_permit.so
+
+session    required                    pam_unix.so
+";
+
+    #[test]
+    fn on_arch_a_face_arrives_where_a_password_would() {
+        let t = add_face_lines(ARCH).unwrap();
+        let auth: Vec<&str> = t.lines().filter(|l| l.trim_start_matches('-').starts_with("auth")).collect();
+        assert!(auth[0].contains("preauth"));
+        assert!(auth[1].contains("[success=3 default=ignore]") && auth[1].contains("pam_sapa.so"));
+        assert!(auth[1 + 1 + 3].contains("pam_permit.so"), "{t}");
+        // Behind the line that ends a wrong password.
+        assert!(auth[4].contains("default=die") && auth[6].contains("password-accepted"));
+        let rest: String = t.split_inclusive('\n').filter(|l| !l.contains("pam_sapa")).collect();
+        assert_eq!(rest, ARCH);
+        // With a fingerprint reader added, the jump covers it too.
+        let finger = ARCH.replace("-auth ", "auth sufficient pam_fprintd.so\n-auth ");
+        assert!(add_face_lines(&finger).unwrap().contains("[success=4 default=ignore]"));
+    }
+
+    #[test]
+    fn on_arch_a_face_never_skips_a_second_step() {
+        for step in
+            ["auth required pam_u2f.so cue\n", "auth include other\n", "auth [success=ok default=die] pam_oath.so\n"]
+        {
+            assert_eq!(
+                add_face_lines(&ARCH.replace("auth       optional ", &format!("{step}auth       optional "))),
+                None
+            );
+        }
+        assert_eq!(add_face_lines("auth include system-login\n"), None);
+        assert_eq!(add_face_lines(""), None);
     }
 
     #[test]

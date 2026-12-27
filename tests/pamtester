@@ -1,0 +1,65 @@
+#!/usr/bin/python3
+"""Does what the tests need of pamtester, for systems that do not package it.
+
+Usage: pamtester [-I rhost=VALUE] [-E NAME=VALUE] SERVICE USER OPERATION...
+Passwords come from standard input, one line for each question.
+"""
+import ctypes as C
+import sys
+
+pam, libc = C.CDLL("libpam.so.0"), C.CDLL(None)
+libc.calloc.restype, libc.strdup.restype = C.c_void_p, C.c_void_p
+
+
+class Message(C.Structure):
+    _fields_ = [("style", C.c_int), ("text", C.c_char_p)]
+
+
+class Response(C.Structure):
+    _fields_ = [("text", C.c_void_p), ("code", C.c_int)]
+
+
+CONV = C.CFUNCTYPE(C.c_int, C.c_int, C.POINTER(C.POINTER(Message)), C.POINTER(C.POINTER(Response)), C.c_void_p)
+
+
+@CONV
+def converse(count, messages, responses, _):
+    answers = C.cast(libc.calloc(count, C.sizeof(Response)), C.POINTER(Response))
+    for i in range(count):
+        m = messages[i].contents
+        print(m.text.decode(), flush=True)
+        if m.style in (1, 2):
+            line = sys.stdin.readline()
+            if not line:
+                return 19
+            answers[i].text = libc.strdup(line.rstrip("\n").encode())
+    responses[0] = answers
+    return 0
+
+
+class Conv(C.Structure):
+    _fields_ = [("conv", CONV), ("data", C.c_void_p)]
+
+
+args, items, env = sys.argv[1:], [], []
+while args[0] in ("-I", "-E"):
+    (items if args[0] == "-I" else env).append(args[1])
+    args = args[2:]
+service, user, *operations = args
+handle = C.c_void_p()
+conv = Conv(converse, None)
+pam.pam_strerror.restype = C.c_char_p
+assert pam.pam_start(service.encode(), user.encode(), C.byref(conv), C.byref(handle)) == 0
+for i in items:
+    pam.pam_set_item(handle, {"rhost": 4}[i.split("=")[0]], i.split("=", 1)[1].encode())
+for e in env:
+    pam.pam_putenv(handle, e.encode())
+result = 0
+for o in operations:
+    f = {"authenticate": "pam_authenticate", "acct_mgmt": "pam_acct_mgmt", "open_session": "pam_open_session", "chauthtok": "pam_chauthtok"}[o]
+    result = getattr(pam, f)(handle, 0)
+    print(f"{o}: {pam.pam_strerror(handle, result).decode()}", flush=True)
+    if result:
+        break
+pam.pam_end(handle, result)
+sys.exit(1 if result else 0)

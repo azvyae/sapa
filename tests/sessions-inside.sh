@@ -10,7 +10,7 @@ fail() {
 }
 systemctl --version | head -1
 
-if command -v dpkg >/dev/null; then admins=sudo ssh=ssh; dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null; else admins=wheel ssh=sshd; dnf install -yq --disablerepo='*' /src/dist/sapa-*.x86_64.rpm; fi
+if command -v dpkg >/dev/null; then admins=sudo ssh=ssh; dpkg -i /src/dist/sapa_*_amd64.deb >/dev/null; elif command -v pacman >/dev/null; then admins=wheel ssh=sshd; pacman -U --noconfirm /src/dist/sapa-*.pkg.tar.zst >/dev/null; else admins=wheel ssh=sshd; dnf install -yq --disablerepo='*' /src/dist/sapa-*.x86_64.rpm; fi
 useradd -m -s /bin/bash budi
 echo 'budi:right horse' | chpasswd
 usermod -aG $admins budi

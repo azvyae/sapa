@@ -7,11 +7,16 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 budis_faces='import json, os; os.makedirs("/var/lib/sapa/faces", mode=0o700, exist_ok=True); json.dump({"user": "budi", "looks": [{"label": "x", "created": 1, "samples": [json.load(open("/src/crates/sapa/tests/fixtures/face.opencv.json"))]}]}, open("/var/lib/sapa/faces/%d.json" % __import__("pwd").getpwnam("budi").pw_uid, "w"))'
 if command -v dpkg >/dev/null; then
-    debian=1 admins=sudo files=(common-auth common-password)
+    debian=1 arch= admins=sudo files=(common-auth common-password)
     put() { dpkg -i "$(ls /src/dist/sapa_*_amd64.deb | tail -1)" >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
     take_away() { dpkg -P sapa >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
+elif command -v pacman >/dev/null; then
+    debian= arch=1 admins=wheel files=(system-auth)
+    put() { pacman -U --noconfirm "$(ls /src/dist/sapa-*.pkg.tar.zst | tail -1)" >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
+    take_away() { pacman -R --noconfirm sapa >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
+    command -v pamtester >/dev/null || install -m755 /src/tests/pamtester /usr/local/bin/
 else
-    debian= admins=wheel files=(system-auth password-auth postlogin)
+    debian= arch= admins=wheel files=(system-auth password-auth postlogin)
     put() { rpm -U --force --nosignature "$(ls /src/dist/sapa-*.x86_64.rpm | tail -1)" >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
     take_away() { rpm -e sapa >/tmp/package.log 2>&1 || { cat /tmp/package.log; exit 1; }; }
 fi
@@ -34,11 +39,20 @@ helper() { (umask 000; echo "$2" | PKEXEC_UID=$(id -u "$1") sapa helper); }
 python3 -c "$budis_faces"
 helper budi '{"cmd":"enable"}' | grep -q '"enabled":true' || fail "$(helper budi '{"cmd":"enable"}')"
 rm -r /var/lib/sapa/faces
-grep '^auth.*pam_' "/etc/pam.d/${files[0]}"
-[ "$(grep -n '^auth.*pam_sapa.so' "/etc/pam.d/${files[0]}" | head -1 | cut -d: -f1)" -lt "$(grep -n '^auth.*pam_unix.so' "/etc/pam.d/${files[0]}" | cut -d: -f1)" ] || fail "face must come before the password"
+grep -E '^-?auth.*pam_' "/etc/pam.d/${files[0]}"
+[ "$(grep -nE '^-?auth.*pam_sapa.so' "/etc/pam.d/${files[0]}" | head -1 | cut -d: -f1)" -lt "$(grep -n '^auth.*pam_unix.so' "/etc/pam.d/${files[0]}" | cut -d: -f1)" ] || fail "face must come before the password"
 
-# Same layout as gdm-password on Fedora and on Ubuntu.
-[ "$debian" ] || cat > /etc/pam.d/gdm-password <<'P'
+# Same layout as gdm-password on Arch, Fedora and Ubuntu.
+[ ! "$arch" ] || cat > /etc/pam.d/gdm-password <<'P'
+auth      include      system-local-login
+-auth     optional     pam_gnome_keyring.so
+account   include      system-local-login
+password  include      system-local-login
+-password optional     pam_gnome_keyring.so use_authtok
+session   include      system-local-login
+-session  optional     pam_gnome_keyring.so auto_start
+P
+[ "$debian$arch" ] || cat > /etc/pam.d/gdm-password <<'P'
 auth     substack     password-auth
 auth     optional     pam_gnome_keyring.so
 auth     include      postlogin
@@ -85,6 +99,8 @@ step "a password lifts the lock after wrong faces in sudo too, a wrong one does 
 fake no
 ! as_budi 'sudo -k; echo wrong | sudo -S true' || fail "wrong password accepted"
 ! grep -q '^PASS' /tmp/requests || fail "wrong password reported"
+# Arch locks an account after three wrong passwords, and this test has typed that many by now.
+[ ! "$arch" ] || faillock --user budi --reset
 as_budi 'sudo -k; echo "right horse" | sudo -S true'
 grep -q '^PASS.sudo.budi' /tmp/requests || fail "accepted password not reported"
 # Programs such as cron look at the account without any login.
@@ -171,8 +187,37 @@ name=$(printf budi | od -An -tx1 | tr -d ' \n')
 [ "$(systemd-creds decrypt --name="sapa-$uid-$name" "/var/lib/sapa/vault/$uid-budi.cred" - 2>/dev/null)" = "right horse" ] || fail "password lost"
 }
 
+# Only Arch: the lines in the file every login reads.
+part_lines() {
+file=/etc/pam.d/system-auth
+grep pam_sapa $file
+[ "$(stat -c '%a %U' $file)" = "644 root" ] || fail "$(ls -l $file)"
+
+step "an update keeps the switches"
+python3 -c "$budis_faces"
+helper budi '{"cmd":"config","config":{"admin":false}}' >/dev/null
+cp $file /tmp/on
+put
+cmp /tmp/on $file && grep -q '"admin": false' /etc/sapa/config.json || fail "update changed the settings"
+
+step "switching off leaves the file as it was"
+helper budi '{"cmd":"disable"}' | grep -q '"enabled":false' || fail "still on"
+cmp /tmp/before/system-auth $file || fail "file changed"
+pacman -Qkk pambase
+
+step "it refuses files it does not know, and ones that require a second step"
+for change in 's/^auth  *optional .*pam_permit/auth required pam_debug.so\n&/' 's/^auth.*pam_unix.so.*/auth include other/' 's/^auth.*pam_permit.*//'; do
+    sed "$change" /tmp/before/system-auth > $file
+    cp $file /tmp/mine
+    helper budi '{"cmd":"enable"}' | grep -q "leaves it alone" || fail "changed anyway: $change"
+    cmp /tmp/mine $file || fail "file changed: $change"
+done
+cat /tmp/before/system-auth > $file
+}
+
 # Only Fedora and Red Hat: the login profile that authselect keeps.
 part_profile() {
+[ -z "$arch" ] || { part_lines; return; }
 [ -z "$debian" ] || return 0
 base=/usr/share/authselect/default/local
 on() { grep -q '^auth.*pam_sapa' /etc/pam.d/system-auth && grep -q '^auth.*pam_sapa' /etc/pam.d/password-auth; }

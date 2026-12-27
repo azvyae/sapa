@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+**Now also for Arch Linux.** There is a `.pkg.tar.zst`, which should suit systems based on Arch as well, as long as they use its login files.
+
+- Arch has no tool that manages login settings, so Sapa adds three lines to `/etc/pam.d/system-auth`. Turning face unlock off takes them out again and leaves the file exactly as it was.
+- If that file is not the one Arch ships, or if it requires a second step such as a security key, Sapa leaves it alone and says so.
+- Three wrong passwords lock an account on Arch. A face does not get around that lock.
+
+No camera has been tried on Arch yet. Login, `sudo`, app prompts, keyring and updates were tested without one, so [reports](https://github.com/azvyae/sapa/issues/new?template=device.yml) are very welcome.
+
 ## 1.1.0
 
 **Now also for Fedora and Red Hat.** There is an `.rpm` for Fedora 44 and 45, Red Hat Enterprise Linux 10 and its relatives such as AlmaLinux 10, beside the `.deb`.

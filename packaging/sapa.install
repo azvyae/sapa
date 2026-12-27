@@ -1,0 +1,25 @@
+post_install() {
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    systemctl -q enable sapa.socket || true
+    if [ -d /run/systemd/system ]; then systemctl restart sapa.socket || true; fi
+    echo "Open Sapa from the app menu to set up face unlock."
+}
+post_upgrade() {
+    sapa migrate || echo "Some Sapa settings were not updated. Open the app to check them."
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl try-restart sapa.service || true
+        systemctl restart sapa.socket || true
+    fi
+}
+pre_remove() {
+    # Before the module leaves the disk, so logins never point at a missing file.
+    sapa off
+    systemctl -q disable sapa.socket || true
+    if [ -d /run/systemd/system ]; then systemctl stop sapa.socket sapa.service || true; fi
+}
+post_remove() {
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    # Faces and the stored password go too.
+    rm -rf /var/lib/sapa /etc/sapa
+}
