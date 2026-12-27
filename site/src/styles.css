@@ -171,7 +171,9 @@ html{scroll-behavior:smooth}
 .hero{grid-template-columns:minmax(0,1fr);height:auto;padding:22px 0 0;gap:30px}.pitch{padding:0 var(--side)}
 .scene{height:min(112vw,560px);border-radius:44px 44px 0 0;margin:0}
 .tour{grid-template-columns:minmax(0,1fr);gap:0}.laptop{order:-1;top:14px;z-index:1;margin:18px 4.5% 0}
-.tour ol{padding-top:8px}.tour li{min-height:46vh;justify-content:start;padding-top:9vh}
+/* The rows pass behind the laptop, so it brings its own ground along. */
+.laptop::before{content:"";position:absolute;inset:-40px -20% -26px;z-index:-1;background:linear-gradient(var(--ink) 88%,rgb(31 23 41/0))}
+.tour ol{padding-top:14px}.tour li{min-height:300px;justify-content:start;padding-top:34px}.tour li:last-child{min-height:180px}
 .where{padding-bottom:64px}
 .strip,.facts,.steps,.safety{grid-template-columns:minmax(0,1fr)}
 .pull{margin-left:0;width:100%}.do .cmd{width:100%}

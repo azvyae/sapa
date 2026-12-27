@@ -167,7 +167,9 @@ function tour(root) {
         });
         check(i);
     };
-    const line = () => (matchMedia("(max-width: 820px)").matches ? "78%" : "58%");
+    // On a phone the laptop sits on top, and the row just below it is the one being read.
+    const laptop = $(".laptop", root);
+    const line = () => (matchMedia("(max-width: 820px)").matches ? `${laptop.offsetHeight + 170}px` : "58%");
     for (const [i, row] of rows.entries())
         ScrollTrigger.create({
             trigger: row,
@@ -175,7 +177,7 @@ function tour(root) {
             end: () => `bottom ${line()}`,
             onToggle: ({ isActive }) => isActive && show(i),
         });
-    ScrollTrigger.create({ trigger: $(".laptop", root), start: "top 70%", once: true, onEnter: () => check(now) });
+    ScrollTrigger.create({ trigger: laptop, start: "top 70%", once: true, onEnter: () => check(now) });
 }
 
 // The recorded frames: drag through them ----------------------------------------------------
