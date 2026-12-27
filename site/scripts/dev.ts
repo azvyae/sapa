@@ -7,7 +7,7 @@ Bun.serve({
     async fetch(request) {
         const { pathname } = new URL(request.url);
         if (!pathname.startsWith("/assets/")) files = await render();
-        const path = [pathname, `${pathname}index.html`].find((p) => files.has(p));
+        const path = [pathname, `${pathname}index.html`, `${pathname}.html`].find((p) => files.has(p));
         const lost = pathname.startsWith("/en/") ? "/en/404.html" : "/404.html";
         const headers = new Headers({ "Content-Type": Bun.file(path ?? lost).type });
         for (const [, name, value] of String(files.get("/_headers")).matchAll(/^ {2}([\w-]+): (.+)$/gm))
