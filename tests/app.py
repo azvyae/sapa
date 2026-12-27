@@ -94,4 +94,10 @@ window.enabled.set_active(False)
 until("face unlock goes off", lambda: not window.busy and window.status["enabled"] is False)
 window.helper.process.terminate()
 until("survives a lost helper", lambda: tag() == "welcome" and window.helper is None)
+
+os.environ["FAKE_SELF_LIT"] = "1"
+window.start.emit("clicked")
+until("a camera without a control asks about its light", lambda: tag() == "camera" and window.scan_lit.get_visible())
+window.scan_lit.emit("clicked")
+until("the answer is enough", lambda: window.scan_next.get_visible() and not window.scan_lit.get_visible())
 print("PASSED")

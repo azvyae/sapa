@@ -6,7 +6,6 @@
 
 use libc::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
-use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::panic::catch_unwind;
@@ -148,6 +147,7 @@ fn explain(reason: &str) -> Option<&'static str> {
         "no-face" => "No face in view",
         "no-light" => "The infrared light did not come on",
         "locked" => "Too many failed face checks, use your password once",
+        "remote" => "Your face counts only at this computer, and not while a remote login is open",
         "camera-busy" => "The infrared camera is in use",
         "camera-missing" => "The infrared camera is not available",
         _ => return None,
@@ -222,11 +222,7 @@ fn face(pam: &Pam, flags: c_int) -> Option<()> {
         match line.split_once(' ').unwrap_or((&line, "")) {
             ("WAIT", _) => pam.say(flags, "Look at the camera"),
             ("OK", secret) => {
-                // A keyring socket that exists before the first login was put there by someone else.
-                let planted = || {
-                    uid_of(&user).is_none_or(|u| fs::symlink_metadata(format!("/run/user/{u}/keyring/control")).is_ok())
-                };
-                if secret != "-" && !planted() {
+                if secret != "-" {
                     if let Some(mut b) = unhex(secret).filter(|b| !b.contains(&0)) {
                         b.push(0);
                         // SAFETY: NUL-terminated buffer; libpam copies it.

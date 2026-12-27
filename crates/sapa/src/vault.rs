@@ -92,6 +92,8 @@ pub fn open(uid: u32, user: &str) -> Result<Option<Secret>> {
 }
 
 pub fn delete(uid: u32, user: &str) -> Result<()> {
+    // Version 0.1 used this name.
+    remove(&Path::new(VAULT).join(format!("{uid}.cred")))?;
     remove(&path(uid, user)?)
 }
 

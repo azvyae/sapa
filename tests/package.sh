@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the package in a throwaway container and tests login behaviour there.
-#   docker build -t sapa-test --build-arg BASE=ubuntu:24.04 tests
+#   docker build --target base -t sapa-test --build-arg BASE=ubuntu:24.04 tests
 #   docker run --rm -v "$PWD:/src:ro" sapa-test /src/tests/package.sh [auth|origin|settings|timeout|keyring|removal ...]
 # The parts do not depend on each other and can run in parallel containers.
 set -euo pipefail
@@ -125,8 +125,10 @@ echo '{"strictness":"strict","login":true,"sudo":false,"apps":true}' > /etc/sapa
 mkdir -p /var/lib/sapa/vault
 printf 'right horse' | systemd-creds encrypt --with-key=host --name="sapa-$uid" - "/var/lib/sapa/vault/$uid.cred" 2>/dev/null
 chmod 777 /etc/sapa /var/lib/sapa
+ln -s /etc/passwd /etc/sapa/planted; install -d -o ani /var/lib/sapa/faces
 dpkg -i "$deb" >/tmp/dpkg.log 2>&1 || { cat /tmp/dpkg.log; exit 1; }
 [ "$(stat -c %a /etc/sapa) $(stat -c %a /var/lib/sapa)" = "755 700" ] || fail "modes not repaired"
+[ ! -e /etc/sapa/planted ] && [ ! -e /var/lib/sapa/faces ] || fail "planted files survive"
 grep -q '"admin": false' /etc/sapa/config.json && grep -q '"strict"' /etc/sapa/config.json || fail "$(cat /etc/sapa/config.json)"
 [ "$(ls /var/lib/sapa/vault)" = "$uid-budi.cred" ] || fail "$(ls /var/lib/sapa/vault; cat /tmp/dpkg.log)"
 name=$(printf budi | od -An -tx1 | tr -d ' \n')
@@ -169,19 +171,6 @@ grep -q true /tmp/out || fail "without the stored password the keyring has to st
 fake ok "$(hexed 'right horse')"
 session </dev/null | tee /tmp/out
 grep -q false /tmp/out || fail "keyring still locked after a face login"
-
-step "a keyring socket planted before the login gets no password"
-cat > /etc/pam.d/gdm-check <<'P'
-auth requisite pam_sapa.so
-auth optional  pam_exec.so expose_authtok quiet /usr/bin/tee /tmp/authtok
-P
-run=/run/user/$(id -u budi)
-rm -rf "$run"; mkdir -p "$run/keyring"
-rm -f /tmp/authtok; pamtester gdm-check budi authenticate </dev/null
-grep -q 'right horse' /tmp/authtok || fail "the check itself does not see the password"
-touch "$run/keyring/control"
-rm -f /tmp/authtok; pamtester gdm-check budi authenticate </dev/null
-! grep -q 'right horse' /tmp/authtok || fail "password handed out beside a planted socket"
 
 step "password change is passed on"
 fake no

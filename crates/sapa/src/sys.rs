@@ -2,6 +2,8 @@
 
 use std::ffi::{CStr, CString};
 use std::fs;
+use std::io;
+use std::path::Path;
 
 pub fn euid() -> u32 {
     // SAFETY: always succeeds.
@@ -95,13 +97,33 @@ fn parse_login(id: &str, text: &str) -> Login {
     }
 }
 
-pub fn logins() -> Vec<Login> {
-    fs::read_dir("/run/systemd/sessions")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| Some(parse_login(e.file_name().to_str()?, &fs::read_to_string(e.path()).ok()?)))
-        .collect()
+/// All login sessions. An unreadable one is an error, because it could be the remote one.
+pub fn logins() -> io::Result<Vec<Login>> {
+    logins_in(Path::new("/run/systemd/sessions"))
+}
+
+fn logins_in(dir: &Path) -> io::Result<Vec<Login>> {
+    let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    let entries = match fs::read_dir(dir) {
+        Err(e) if gone(&e) => return Ok(Vec::new()),
+        r => r?,
+    };
+    let mut out = Vec::new();
+    for e in entries {
+        let e = e?;
+        // Before version 258 systemd keeps a pipe called ID.ref here. Reading it would wait
+        // until that session ends.
+        if !e.file_type()?.is_file() {
+            continue;
+        }
+        match fs::read_to_string(e.path()) {
+            Ok(t) => out.push(parse_login(&e.file_name().to_string_lossy(), &t)),
+            // The session ended just now.
+            Err(e) if gone(&e) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
 }
 
 /// Where in the system a process runs, from its control group.
@@ -131,8 +153,8 @@ fn place(cgroup: &str) -> Place<'_> {
     }
 }
 
-pub fn cgroup(pid: i32) -> String {
-    fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default()
+pub fn cgroup(pid: i32) -> io::Result<String> {
+    fs::read_to_string(format!("/proc/{pid}/cgroup"))
 }
 
 /// Whether a process belongs to `uid` sitting at this computer.
@@ -141,11 +163,14 @@ pub fn cgroup(pid: i32) -> String {
 /// the password prompt follows.
 pub fn sits_here(uid: u32, cgroup: &str, logins: &[Login]) -> bool {
     let own = || logins.iter().filter(|l| l.uid == Some(uid) && l.person && !l.closing);
-    let here = |l: &Login| !l.remote && l.active && l.seat;
+    // A remote login can start programs beside the local ones, type into a local terminal, and
+    // have polkit ask through the desktop. So while there is one, or one without a seat, no face counts.
+    if own().any(|l| l.remote || !l.seat) {
+        return false;
+    }
     match place(cgroup) {
-        Place::Session(owner, id) => owner == uid && own().any(|l| l.id == id && here(l)),
-        // Apps of a remote login look the same as local ones here, so any remote login rules it out.
-        Place::Manager(owner) => owner == uid && own().any(here) && own().all(|l| !l.remote),
+        Place::Session(owner, id) => owner == uid && own().any(|l| l.id == id && l.active),
+        Place::Manager(owner) => owner == uid && own().any(|l| l.active),
         Place::Elsewhere => false,
     }
 }
@@ -190,6 +215,11 @@ mod tests {
         assert!(!sits_here(1000, "0::/user.slice/user-1000.slice/session-95.scope\n", &l));
         assert!(!sits_here(1000, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/run-u7.service\n", &l));
         assert!(!sits_here(1000, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/session-91.scope\n", &l));
+        // Through a desktop whose polkit dialog runs inside the local session, as on Xfce.
+        assert!(!sits_here(1000, "0::/user.slice/user-1000.slice/session-91.scope\n", &l));
+        // A tunnel or a remote desktop that does not call itself remote has no seat.
+        let tunnel = SSH.replace("REMOTE=1", "REMOTE=0");
+        assert!(!sits_here(1000, APP, &list(&[("91", LOCAL), ("95", &tunnel)])));
         // Only a manager session beside the remote one.
         assert!(!sits_here(1000, APP, &list(&[("1", MANAGER), ("95", SSH)])));
         // The remote session has ended but its process lives on.
@@ -222,6 +252,28 @@ mod tests {
         assert!(in_remote_session("0::/user.slice/user-1000.slice/session-95.scope\n", &l));
         assert!(!in_remote_session("0::/user.slice/user-1000.slice/session-91.scope\n", &l));
         assert!(!in_remote_session("0::/system.slice/gdm.service\n", &l));
+    }
+
+    #[test]
+    fn reads_past_pipes_and_reports_what_it_cannot_read() {
+        let d = std::env::temp_dir().join(format!("sapa-sessions-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("91"), LOCAL).unwrap();
+        let pipe = CString::new(d.join("91.ref").to_str().unwrap()).unwrap();
+        // SAFETY: valid path.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = d.clone();
+        std::thread::spawn(move || tx.send(logins_in(&dir)));
+        let read = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("stuck on the pipe").unwrap();
+        assert_eq!(read.len(), 1);
+        if euid() != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(d.join("91"), fs::Permissions::from_mode(0o000)).unwrap();
+            assert!(logins_in(&d).is_err());
+        }
+        fs::remove_dir_all(&d).unwrap();
+        assert!(logins_in(&d).unwrap().is_empty());
     }
 
     #[test]

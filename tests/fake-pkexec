@@ -42,6 +42,9 @@ def frames(n, face=True):
 for line in sys.stdin:
     r = json.loads(line)
     cmd = r["cmd"]
+    if cmd == "scan" and os.environ.get("FAKE_SELF_LIT") and not r.get("self_lit"):
+        send(ev="error", text="This camera does not let Sapa control its light.", confirm_light=True)
+        continue
     if cmd == "scan":
         send(ev="log", text="Checking Integrated Camera: Integrated I")
         frames(15, False)

@@ -10,6 +10,29 @@ use crate::v4l2::{fourcc_name, Device, Gray};
 use anyhow::{bail, Result};
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy, Default)]
+pub struct How {
+    /// Also try plugged-in cameras on a laptop that has its own.
+    pub external: bool,
+    /// The user sees the light of a camera that has no control for it.
+    pub self_lit: bool,
+}
+
+/// The picture is bright, but it cannot be told whether from the camera's light or the room.
+#[derive(Debug)]
+pub struct NeedsEyes;
+
+impl std::fmt::Display for NeedsEyes {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(
+            "This camera does not let Sapa control its light, and the picture may be bright only because of the room. \
+             Search again in a dark room, or confirm that a small red light near the camera was on just now.",
+        )
+    }
+}
+
+impl std::error::Error for NeedsEyes {}
+
 pub struct Found {
     pub profile: Profile,
     pub light: Light,
@@ -63,14 +86,13 @@ fn try_mode(
 
 /// Tries every infrared camera and returns the first whose light demonstrably works.
 ///
-/// `external` also tries plugged-in cameras on a laptop that has its own.
 pub fn scan(
-    external: bool,
+    how: How,
     log: &mut dyn FnMut(String),
     stop: &dyn Fn() -> bool,
     show: &mut dyn FnMut(&Gray),
 ) -> Result<Found> {
-    let all = candidates(external);
+    let all = candidates(how.external);
     let mut bright = false;
     if all.is_empty() {
         bail!("No infrared camera found. Sapa needs a Windows Hello camera connected over USB.");
@@ -147,6 +169,9 @@ pub fn scan(
                 continue;
             }
         };
+        if base.pattern == Some(Pattern::Steady) && !how.self_lit {
+            return Err(NeedsEyes.into());
+        }
         if let Some(p) = base.pattern {
             log(format!("The light comes on by itself, brightness {:.0}", base.lit));
             return Ok(Found { profile: profile(None, false, p), light: base, controlled: false });

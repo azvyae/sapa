@@ -4,7 +4,7 @@
 //! nothing here relies on state surviving: every session looks the camera up by
 //! identity, writes the setting, and the caller checks real frames.
 
-use crate::msxu::{Control, MODE_OFF, MODE_SUBTRACTED};
+use crate::msxu::{Control, MODE_ALTERNATING, MODE_OFF, MODE_SUBTRACTED};
 use crate::usb::{self, Node};
 use crate::v4l2::{fourcc_name, Device, Format, FourCc, Gray, Stream, IR_FORMATS};
 use anyhow::{anyhow, bail, Context, Result};
@@ -75,13 +75,19 @@ impl Profile {
             .cloned()
     }
 
-    /// Adds the place to a profile saved by version 0.1, which knew only the bus position.
+    /// Adds the place to a profile saved by version 0.1, which knew only the bus position. That
+    /// position may have changed since, which is fine for a camera inside the case.
     pub fn migrate(&mut self, nodes: &[Node]) -> bool {
+        // Bright sun could make 0.1 believe that a blinking light is steady, which turned the
+        // check against screens off.
+        if self.mode == Some(MODE_ALTERNATING) {
+            self.pattern = Pattern::Alternating;
+        }
         if !self.place.is_empty() {
-            return false;
+            return true;
         }
         let old = |n: &&Node| {
-            n.port == self.port
+            (n.port == self.port || n.fixed)
                 && n.serial == self.serial
                 && (&n.vid, &n.pid, n.interface, n.index) == (&self.vid, &self.pid, self.interface, self.index)
         };
@@ -348,8 +354,12 @@ mod tests {
         let mut p: Profile = serde_json::from_value(old).unwrap();
         let nodes = [node("174f", 2, 0, INSIDE, "/dev/video2")];
         assert!(p.resolve(&nodes).is_none());
-        assert!(p.migrate(&nodes) && !p.migrate(&nodes));
-        assert_eq!(p, profile());
+        (p.pattern, p.port) = (Pattern::Steady, "1-6".into());
+        assert!(p.migrate(&nodes) && p.migrate(&nodes));
+        assert_eq!((p.place.as_str(), p.fixed, p.pattern), (INSIDE, true, Pattern::Alternating));
+        // A plugged-in copy on another port is not taken over.
+        let mut p = Profile { place: String::new(), port: "1-6".into(), ..profile() };
+        assert!(!p.migrate(&[node("174f", 2, 0, OUTSIDE, "/dev/video2")]));
     }
 
     #[test]

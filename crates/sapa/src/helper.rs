@@ -25,7 +25,10 @@ use std::time::{Duration, Instant};
 #[serde(tag = "cmd", rename_all = "kebab-case")]
 enum Request {
     Status,
-    Scan,
+    Scan {
+        #[serde(default)]
+        self_lit: bool,
+    },
     Enroll {
         label: String,
         #[serde(default)]
@@ -49,7 +52,7 @@ enum Request {
 
 impl Request {
     fn concerns_everyone(&self) -> bool {
-        matches!(self, Self::Scan | Self::Config { .. } | Self::Enable | Self::Disable)
+        matches!(self, Self::Scan { .. } | Self::Config { .. } | Self::Enable | Self::Disable)
     }
 }
 
@@ -130,11 +133,14 @@ impl Account {
         let stop = move || stop.load(Ordering::Relaxed);
         match r {
             Request::Status | Request::Cancel => {}
-            Request::Scan => {
+            Request::Scan { self_lit } => {
                 let mut preview = Preview::new();
-                let f = scan::scan(false, &mut |m| send(json!({"ev": "log", "text": m})), &stop, &mut |g| {
-                    preview.show(g, None)
-                })?;
+                let f = scan::scan(
+                    scan::How { self_lit, external: false },
+                    &mut |m| send(json!({"ev": "log", "text": m})),
+                    &stop,
+                    &mut |g| preview.show(g, None),
+                )?;
                 store::save_camera(&f.profile)?;
                 send(
                     json!({"ev": "found", "camera": f.profile, "lit": f.light.lit, "dark": f.light.dark, "controlled": f.controlled}),
@@ -248,7 +254,7 @@ pub fn run() -> Result<()> {
     });
     for r in rx {
         if let Err(e) = account.run(r) {
-            send(json!({"ev": "error", "text": format!("{e:#}")}));
+            send(json!({"ev": "error", "text": format!("{e:#}"), "confirm_light": e.is::<scan::NeedsEyes>()}));
         }
     }
     Ok(())

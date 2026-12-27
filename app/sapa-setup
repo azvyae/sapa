@@ -145,7 +145,8 @@ class Window(Adw.ApplicationWindow):
         self.scan_log = text("", "dim-label", "caption")
         self.scan_next = button("Continue", self.after_scan, "suggested-action")
         self.scan_again = button("Search again", self.scan)
-        for w in (self.scan_preview, self.scan_title, self.scan_text, self.scan_log, self.scan_next, self.scan_again):
+        self.scan_lit = button("The red light was on", lambda: self.scan(self_lit=True))
+        for w in (self.scan_preview, self.scan_title, self.scan_text, self.scan_log, self.scan_next, self.scan_again, self.scan_lit):
             box.append(w)
         return page(box, "Camera", "camera")
 
@@ -319,7 +320,7 @@ class Window(Adw.ApplicationWindow):
             self._finished(done)
         elif kind == "error":
             done, self.busy = self.busy, None
-            self._failed(done, ev["text"])
+            self._failed(done, ev["text"], ev.get("confirm_light"))
 
     def _finished(self, done):
         self.start.set_sensitive(True)
@@ -361,12 +362,13 @@ class Window(Adw.ApplicationWindow):
             self._open("home")
             self.toast("Face unlock is on. Lock the screen to try it.")
 
-    def _failed(self, done, message):
+    def _failed(self, done, message, confirm_light=False):
         if message == "cancelled":
             return
         if done == "scan":
-            self.scan_title.set_label("No working infrared light")
+            self.scan_title.set_label("Is the red light on?" if confirm_light else "No working infrared light")
             self.scan_text.set_label(message)
+            self.scan_lit.set_visible(bool(confirm_light))
             self.scan_again.set_visible(True)
         elif done == "enroll":
             self.face_title.set_label("That did not work")
@@ -396,8 +398,8 @@ class Window(Adw.ApplicationWindow):
         elif self.nav.get_visible_page().get_tag() != tag:
             self.nav.push_by_tag(tag)
 
-    def scan(self):
-        if not self.ask("scan"):
+    def scan(self, self_lit=False):
+        if not self.ask("scan", self_lit=self_lit):
             return
         self._open("camera")
         self.scan_title.set_label("Looking for your infrared camera")
@@ -405,6 +407,7 @@ class Window(Adw.ApplicationWindow):
         self.scan_log.set_label(" ")
         self.scan_next.set_visible(False)
         self.scan_again.set_visible(False)
+        self.scan_lit.set_visible(False)
 
     def after_scan(self):
         if self.status["looks"] and not self.wizard:

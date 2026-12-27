@@ -9,7 +9,8 @@ Sapa: face unlock for Windows Hello infrared cameras
   sapa status          show what is set up
   sapa report          describe the cameras for a bug report (changes nothing)
   sudo sapa scan       find the infrared camera and its light
-                       (--external: also try cameras you plugged in)
+                       (--external: also try cameras you plugged in,
+                       --light-is-on: you saw its red light yourself)
   sudo sapa add [name] learn your face
   sudo sapa forget     delete your enrolled faces and the stored password
   sudo sapa password   store your login password so the keyring opens too
@@ -38,18 +39,29 @@ fn on_off(b: bool) -> &'static str {
 /// Brings files from older versions up to date. Run by the package after an upgrade.
 fn migrate() -> Result<()> {
     account()?;
-    if let Some(mut p) = store::camera()? {
-        if p.migrate(&usb::nodes()) {
-            store::save_camera(&p)?;
+    // One damaged file must not keep the others from being updated.
+    let camera = || -> Result<()> {
+        let Some(mut p) = store::camera()? else { return Ok(()) };
+        if !p.migrate(&usb::nodes()) {
+            bail!("the camera was not found, open Sapa and search for it again");
         }
-    }
-    store::save_config(&store::config())?;
-    for e in std::fs::read_dir(store::VAULT).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Some(uid) = name.strip_suffix(".cred").and_then(|n| n.parse().ok()) else { continue };
-        if let Some(user) = sys::name_of(uid) {
-            vault::migrate(uid, &user)?;
+        store::save_camera(&p)
+    };
+    let vaults = || -> Result<()> {
+        for e in std::fs::read_dir(store::VAULT).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(uid) = name.strip_suffix(".cred").and_then(|n| n.parse().ok()) else { continue };
+            match sys::name_of(uid) {
+                Some(user) => vault::migrate(uid, &user)?,
+                None => std::fs::remove_file(e.path())?,
+            }
         }
+        Ok(())
+    };
+    let done = [camera(), store::save_config(&store::config()), vaults()];
+    let problems: Vec<String> = done.into_iter().filter_map(|r| Some(format!("{:#}", r.err()?))).collect();
+    if !problems.is_empty() {
+        bail!("{}", problems.join("; "));
     }
     Ok(())
 }
@@ -124,7 +136,9 @@ fn main() -> Result<()> {
         Some("scan") => {
             account()?;
             println!("Sit in front of the laptop.");
-            let f = scan::scan(args.iter().any(|a| a == "--external"), &mut |m| println!("{m}"), &never, &mut |_| {})?;
+            let has = |f: &str| args.iter().any(|a| a == f);
+            let how = scan::How { external: has("--external"), self_lit: has("--light-is-on") };
+            let f = scan::scan(how, &mut |m| println!("{m}"), &never, &mut |_| {})?;
             store::save_camera(&f.profile)?;
             println!("Saved. Next: sudo sapa add");
         }

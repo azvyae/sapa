@@ -32,6 +32,8 @@ const MISSES: &str = "/var/lib/sapa/misses";
 const SOCKET: &str = "/run/sapa/sapa.sock";
 /// The models take about 150 MB, so the service leaves when idle and comes back on demand.
 const IDLE: Duration = Duration::from_secs(180);
+/// Requests of ordinary accounts served at once, so none of them can use up what others need.
+const MAX_OPEN: usize = 16;
 /// Wrong faces in a row before only the password works.
 const MAX_MISMATCHES: u32 = 5;
 
@@ -40,6 +42,8 @@ struct State {
     vision: Mutex<Option<Arc<Vision>>>,
     camera: Mutex<()>,
     active: AtomicUsize,
+    /// Open requests that do not come from root.
+    plain: AtomicUsize,
 }
 
 impl State {
@@ -83,7 +87,11 @@ fn misses_path(uid: u32) -> PathBuf {
     Path::new(MISSES).join(uid.to_string())
 }
 fn misses(uid: u32) -> u32 {
-    fs::read_to_string(misses_path(uid)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+    match fs::read_to_string(misses_path(uid)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        // A counter that cannot be read counts as full.
+        r => r.ok().and_then(|s| s.trim().parse().ok()).unwrap_or(MAX_MISMATCHES),
+    }
 }
 fn set_misses(uid: u32, n: u32) {
     if n == 0 {
@@ -122,10 +130,9 @@ fn origin(from: &Peer, rest: &[&str]) -> Option<Peer> {
     Some(Peer { uid: uid.parse().ok()?, pid: if pid == 0 { from.pid } else { pid } })
 }
 
-fn handle(state: &State, mut s: UnixStream) -> Result<()> {
+fn handle(state: &State, from: Peer, mut s: UnixStream) -> Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
     s.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let from = peer(&s)?;
     let mut line = String::new();
     BufReader::new((&s).take(8192)).read_line(&mut line)?;
     let Some((cmd, service, user, rest)) = parse(&line) else { return Ok(()) };
@@ -135,7 +142,7 @@ fn handle(state: &State, mut s: UnixStream) -> Result<()> {
     };
     match cmd {
         "AUTH" => {
-            let logins = sys::logins();
+            let logins = sys::logins()?;
             let verdict = check(state, &mut s, &from, &rest, &logins, service, user, uid);
             let reply = match verdict {
                 Ok(()) => {
@@ -199,7 +206,7 @@ fn check(
         return Err(Refusal::Disabled);
     }
     let asker = origin(from, rest).ok_or(Refusal::Remote)?;
-    let cgroup = sys::cgroup(asker.pid);
+    let cgroup = sys::cgroup(asker.pid).map_err(|_| Refusal::Remote)?;
     let trusted = match purpose {
         // Whoever asked gets the rights, so it has to be the person whose face is checked.
         Purpose::Admin => asker.uid == uid && sys::sits_here(uid, &cgroup, logins),
@@ -282,17 +289,24 @@ pub fn run() -> Result<()> {
             Ok((s, _)) => {
                 idle = Instant::now();
                 s.set_nonblocking(false)?;
+                let Ok(from) = peer(&s) else { continue };
+                let plain = (from.uid != 0) as usize;
+                if state.plain.fetch_add(plain, Ordering::SeqCst) + plain > MAX_OPEN {
+                    state.plain.fetch_sub(plain, Ordering::SeqCst);
+                    continue;
+                }
                 state.active.fetch_add(1, Ordering::SeqCst);
                 let state = state.clone();
                 std::thread::spawn(move || {
-                    struct Done(Arc<State>);
+                    struct Done(Arc<State>, usize);
                     impl Drop for Done {
                         fn drop(&mut self) {
                             self.0.active.fetch_sub(1, Ordering::SeqCst);
+                            self.0.plain.fetch_sub(self.1, Ordering::SeqCst);
                         }
                     }
-                    let done = Done(state);
-                    if let Err(e) = handle(&done.0, s) {
+                    let done = Done(state, plain);
+                    if let Err(e) = handle(&done.0, from, s) {
                         eprintln!("request failed: {e:#}");
                     }
                 });

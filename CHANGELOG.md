@@ -2,11 +2,11 @@
 
 ## 1.0.0
 
-**Update if you use 0.1.0.** Two independent security audits of 0.1.0 found that a face check could be used by someone other than the person in front of the camera. All findings are fixed.
+**Update if you use 0.1.0.** Two independent security audits of 0.1.0 found that a face check could be used by someone other than the person in front of the camera. A third one checked the fixes, and what it found is fixed as well.
 
 Security:
 
-- **Only the person at the laptop can use their face.** In 0.1.0, another account could become you with `su` or get administrator rights through `pkexec` while you sat there, and an SSH login could do the same. Sapa now learns who asked, and refuses other accounts, remote sessions, cron jobs and background services. `su` never uses a face.
+- **Only the person at the laptop can use their face.** In 0.1.0, another account could become you with `su` or get administrator rights through `pkexec` while you sat there, and an SSH login could do the same. Sapa now learns who asked, and refuses other accounts, system services and remote logins. While a remote login is open, faces give no administrator rights at all. `su` never uses a face.
 - **The stored password leaves the vault only at the first login.** Before, programs running as you could wait for it at every screen unlock.
 - **The built-in camera cannot be replaced by a copy.** It is now tied to its place inside the laptop, which a USB gadget cannot fake.
 - **Only the face in front counts**, not an owner somewhere in the background.
@@ -14,12 +14,15 @@ Security:
 - Changing the camera or the switches needs an administrator's account. Approving someone's own face no longer hands them these.
 - Settings and face data are created with fixed permissions and refused if others could have written them.
 - Failed attempts are counted across restarts.
-- Searching for the camera in bright sun no longer saves a setting that skips the check against screens.
+- Searching for the camera in bright sun no longer saves a setting that skips the check against screens. Such settings from 0.1.0 are corrected.
+- If Sapa cannot read who is logged in or how many attempts failed, it asks for the password.
 - Releases are built without shared caches from pinned actions, and carry a [build attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations).
+
+Fixed: face checks could hang for nine seconds on Ubuntu 24.04 and Debian 13.
 
 Also new: the website [sapa.azvya.dev](https://sapa.azvya.dev) and a form for device reports.
 
-Updating keeps your face, password and settings.
+Updating keeps your face, password and settings. If the camera cannot be found during the update, open Sapa and search for it once more.
 
 ## 0.1.0
 

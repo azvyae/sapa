@@ -4,7 +4,7 @@
 
 use sapa::camera::Session;
 use sapa::light::Gate;
-use sapa::scan::scan;
+use sapa::scan::{scan, How};
 use sapa::vision::{similarity, Vision};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 #[test]
 #[ignore = "needs an infrared camera and a person"]
 fn finds_the_light_and_recognises_who_sits_there() {
-    let found = scan(false, &mut |m| println!("{m}"), &|| false, &mut |_| {}).unwrap();
+    let found = scan(How::default(), &mut |m| println!("{m}"), &|| false, &mut |_| {}).unwrap();
     println!("{:#?}\n{:?}", found.profile, found.light);
 
     let v = Vision::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models")).unwrap();
