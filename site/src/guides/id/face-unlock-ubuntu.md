@@ -1,8 +1,8 @@
 ---
-title: Cara pasang face unlock di Ubuntu 24.04 dan 26.04
-h1: Cara pasang face unlock di Ubuntu
+title: Cara install face unlock di Ubuntu 24.04 dan 26.04
+h1: Cara install face unlock di Ubuntu
 label: Face unlock di Ubuntu
-description: Login Ubuntu pakai wajah dari kamera Windows Hello. Langkah pasang dari cek kamera sampai sudo, plus solusi kalau wajah nggak dikenali atau lampu mati.
+description: Login Ubuntu pakai wajah dari kamera Windows Hello. Langkahnya dari cek kamera sampai sudo, plus solusi kalau wajah nggak dikenali atau lampu mati.
 next: kamera-ir-laptop keyring-ubuntu cara-install-file-deb
 ---
 Face unlock di Ubuntu butuh laptop dengan kamera inframerah dan satu aplikasi tambahan, karena Ubuntu sendiri belum menyediakannya. Dengan Sapa, pemasangannya terdiri dari satu file `.deb` dan beberapa klik.
@@ -20,9 +20,9 @@ v4l2-ctl --list-devices
 
 Cara membaca hasilnya ada di [cek kamera IR laptop](/kamera-ir-laptop).
 
-## 2. Unduh dan pasang
+## 2. Unduh dan install
 
-Ambil file `.deb` terbaru dari [halaman rilis](https://github.com/azvyae/sapa/releases/latest). Klik dua kali, atau pasang lewat terminal dari folder unduhan:
+Ambil file `.deb` terbaru dari [halaman rilis](https://github.com/azvyae/sapa/releases/latest). Klik dua kali, atau install lewat terminal dari folder unduhan:
 
 ```sh
 cd ~/Downloads

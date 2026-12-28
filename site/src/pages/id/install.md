@@ -1,4 +1,4 @@
-## Setelah terpasang
+## Setelah selesai
 
 1. Buka **Sapa** dari menu aplikasi.
 2. Aplikasinya mencari kamera inframerah dan menyalakan lampunya.
@@ -28,7 +28,7 @@ Di Fedora dan Arch, ganti nama filenya dengan paket yang lu unduh. File `.rpm` n
 
 ## Memperbarui
 
-Unduh versi baru, lalu pasang dengan perintah yang sama. Wajah, password, dan pengaturan lu tetap ada. Kabar versi baru bisa diikuti lewat tombol *Watch* di [GitHub](https://github.com/azvyae/sapa).
+Unduh versi baru, lalu jalankan perintah yang sama. Wajah, password, dan pengaturan lu tetap ada. Kabar versi baru bisa diikuti lewat tombol *Watch* di [GitHub](https://github.com/azvyae/sapa).
 
 ## Mematikan atau menghapus
 
