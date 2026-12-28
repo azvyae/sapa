@@ -10,7 +10,9 @@ import { fileOf, LANGS, ORIGIN, type PageKey, PATHS, shareImage, UPDATED } from 
 const SITE = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(SITE, path));
 
-// Chrome styles an XML file with inline CSS of its own, so the sitemap needs a policy that allows it and its small arrows.
+// Chrome styles an XML file with inline CSS of its own, so the sitemaps need a policy that allows it and its small arrows.
+const SITEMAP_POLICY = `  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = `/*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
@@ -23,8 +25,10 @@ const HEADERS = `/*
   Cache-Control: public, max-age=31536000, immutable
 
 /sitemap.xml
-  ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+${SITEMAP_POLICY}
+
+/en/sitemap.xml
+${SITEMAP_POLICY}
 `;
 
 /** The site in a few lines, for programs that read rather than look. */
@@ -78,12 +82,17 @@ export async function render(): Promise<Map<string, string | Uint8Array>> {
         for (const guide of GUIDES[lang]) add(guide.path, guide.updated, guidePage(guide, asset));
         files.set(`${PATHS.home[lang]}404.html`, lostPage(lang, asset));
     }
-    files.set(
-        "/sitemap.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${places.map(([path, updated]) => `<url><loc>${ORIGIN}${path}</loc><lastmod>${updated}</lastmod></url>`).join("")}</urlset>\n`,
-    );
+    // One sitemap per language, like the other azvya.dev sites.
+    const english = (path: string) => /^\/en(\/|$)/.test(path);
+    const sitemap = (en: boolean) =>
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${places
+            .filter(([path]) => english(path) === en)
+            .map(([path, updated]) => `<url><loc>${ORIGIN}${path}</loc><lastmod>${updated}</lastmod></url>`)
+            .join("")}</urlset>\n`;
+    files.set("/sitemap.xml", sitemap(false));
+    files.set("/en/sitemap.xml", sitemap(true));
     files.set("/llms.txt", overview());
-    files.set("/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+    files.set("/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\nSitemap: ${ORIGIN}/en/sitemap.xml\n`);
     files.set("/_headers", HEADERS);
     // The address this page had until 28 December 2026.
     files.set("/_redirects", `/pasang ${PATHS.install.id} 301\n`);

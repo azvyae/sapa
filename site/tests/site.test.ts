@@ -9,7 +9,7 @@ import { fileOf, KOFI, LANGS, ORIGIN, PATHS, REPO, REPORT } from "../src/site";
 const files = await render();
 const page = (path: string) => String(files.get(path));
 /** Every page that search engines may show, by address. */
-const pages = [...page("/sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => {
+const pages = [...(page("/sitemap.xml") + page("/en/sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => {
     const path = url.slice(ORIGIN.length);
     return { path, html: page(fileOf(path)) };
 });
@@ -120,9 +120,21 @@ test("springs keep their speed and pulls resist", () => {
     expect(motionAt(retarget(rising, 0, 0.12), 0.12).v).toBeCloseTo(4.19, 1);
 });
 
-test("only the sitemap may have inline styles, for Chrome's own XML viewer", () => {
-    const [all, map] = page("/_headers").split("/sitemap.xml\n");
-    expect(all).not.toContain("unsafe");
-    expect(map).toStartWith("  ! Content-Security-Policy\n");
-    expect(map).toContain("style-src 'unsafe-inline'; img-src data:");
+test("each language has its own sitemap, and robots.txt lists both", () => {
+    const paths = (file: string) => [...page(file).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => new URL(url).pathname);
+    const [id, en] = [paths("/sitemap.xml"), paths("/en/sitemap.xml")];
+    expect(en.length).toBe(id.length);
+    expect(en.every((path) => /^\/en(\/|$)/.test(path))).toBe(true);
+    expect(id.some((path) => /^\/en(\/|$)/.test(path))).toBe(false);
+    for (const file of ["/sitemap.xml", "/en/sitemap.xml"]) expect(page("/robots.txt")).toContain(`Sitemap: ${ORIGIN}${file}\n`);
+});
+
+test("only the sitemaps may have inline styles, for Chrome's own XML viewer", () => {
+    const blocks = page("/_headers").trim().split("\n\n");
+    const loose = blocks.filter((block) => block.includes("unsafe"));
+    expect(loose.map((block) => block.split("\n")[0])).toEqual(["/sitemap.xml", "/en/sitemap.xml"]);
+    for (const block of loose) {
+        expect(block.split("\n")[1]).toBe("  ! Content-Security-Policy");
+        expect(block).toContain("style-src 'unsafe-inline'; img-src data:");
+    }
 });
