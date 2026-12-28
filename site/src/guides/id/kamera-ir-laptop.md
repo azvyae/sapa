@@ -10,7 +10,7 @@ Kamera IR adalah kamera kedua di laptop yang melihat cahaya inframerah, dan dipa
 
 ## Cek dari Windows
 
-Buka **Pengaturan**, **Akun**, **Opsi masuk**, lalu lihat bagian pengenalan wajah. Kalau tertulis bahwa kamera yang kompatibel nggak ditemukan, laptop lu nggak punya kamera IR atau drivernya belum terpasang.
+Buka **Pengaturan**, **Akun**, **Opsi masuk**, lalu lihat bagian pengenalan wajah. Kalau tertulis bahwa kamera yang kompatibel nggak ditemukan, laptop lu nggak punya kamera IR atau drivernya belum ter-install.
 
 Lu juga bisa membuka Device Manager. Di bagian kamera, biasanya ada dua nama, salah satunya memuat kata *IR*.
 

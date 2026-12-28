@@ -5,7 +5,7 @@ const id = {
         home: {
             title: "Sapa, face unlock Linux pakai kamera Windows Hello",
             description:
-                "Login, buka layar terkunci, sudo, dan pasang aplikasi di Ubuntu, Debian, Fedora, dan Arch pakai wajah. Gratis, untuk laptop berkamera Windows Hello.",
+                "Login, buka layar terkunci, sudo, dan install aplikasi di Ubuntu, Debian, Fedora, dan Arch pakai wajah. Gratis, untuk laptop berkamera Windows Hello.",
         },
         how: {
             title: "Cara kerja Sapa: dari lampu inframerah sampai login",
@@ -18,7 +18,7 @@ const id = {
                 "Cari model laptop atau webcam lu di daftar kamera Windows Hello yang jalan di Linux, cek statusnya, lalu laporkan hasil di laptop lu sendiri.",
         },
         install: {
-            title: "Pasang Sapa di Ubuntu, Debian, Fedora, Red Hat, dan Arch",
+            title: "Unduh Sapa untuk Ubuntu, Debian, Fedora, Red Hat, dan Arch",
             description:
                 "Unduh paket .deb, .rpm, atau Arch, jalankan satu perintah, lalu kenalkan wajah lu. Ada juga cara memeriksa unduhan, memperbarui, dan menghapusnya.",
         },
@@ -35,13 +35,13 @@ const id = {
     },
     skip: "Langsung ke isi",
     menu: "Menu",
-    nav: { how: "Cara kerja", laptops: "Laptop", install: "Pasang", safety: "Keamanan", guides: "Panduan" },
+    nav: { how: "Cara kerja", laptops: "Laptop", install: "Unduh", safety: "Keamanan", guides: "Panduan" },
     language: "Bahasa",
     kofi: "Traktir kopi",
     kofiLong: "Traktir gw kopi di Ko-fi",
     h1: "Buka laptop Linux lu pakai wajah",
-    lead: "Sapa menyalakan kamera inframerah Windows Hello di laptop lu, lalu memakainya buat login, buka layar terkunci, sudo, dan pasang aplikasi. Di ruangan gelap juga jalan.",
-    download: "Pasang Sapa",
+    lead: "Sapa menyalakan kamera inframerah Windows Hello di laptop lu, lalu memakainya buat login, buka layar terkunci, sudo, dan install aplikasi. Di ruangan gelap juga jalan.",
+    download: "Unduh Sapa",
     check: "Cek laptop lu",
     report: "Laporkan laptop lu",
     needs: "Gratis dan open source. Untuk Ubuntu, Debian, Fedora, Red Hat, dan Arch di prosesor Intel atau AMD 64-bit.",
@@ -56,7 +56,7 @@ const id = {
         ["Login pertama", "Setelah laptop dinyalakan, pilih nama lu lalu lihat kamera."],
         ["Layar terkunci", "Tekan tombol apa saja, dan layar kebuka begitu wajah lu dikenali."],
         ["sudo", "Di terminal, tanpa mengetik password."],
-        ["Pasang aplikasi", "App Center, snap, dan perubahan pengaturan sistem."],
+        ["Install aplikasi", "App Center, snap, dan perubahan pengaturan sistem."],
         ["Keyring", "Chrome nggak minta password lagi setelah lu login pakai wajah."],
     ],
     whereNote:
@@ -85,7 +85,7 @@ const id = {
         ],
         [
             "Jalan sebelum login",
-            "Sapa bekerja sebagai service sistem, jadi sudah siap di layar login. Secure Boot tetap menyala dan nggak ada modul kernel yang dipasang.",
+            "Sapa bekerja sebagai service sistem, jadi sudah siap di layar login. Secure Boot tetap menyala dan nggak ada modul kernel yang ditambahkan.",
         ],
     ],
     devicesTitle: "Cek laptop lu",
@@ -98,12 +98,12 @@ const id = {
     issue: "Laporan",
     ask: "Laptop lu jalan?",
     askText:
-        "Laporkan di GitHub supaya masuk daftar ini dan orang lain tahu sebelum memasang. Kalau nggak jalan, laporkan juga, karena itu yang membantu gw memperbaikinya.",
+        "Laporkan di GitHub supaya masuk daftar ini dan orang lain tahu sebelum mencobanya. Kalau nggak jalan, laporkan juga, karena itu yang membantu gw memperbaikinya.",
     askStep: "Jalankan perintah ini di terminal, lalu tempel hasilnya di formulir.",
     askNote: "Butuh akun GitHub. Hasilnya berisi model laptop, versi kernel, dan daftar kamera.",
     askButton: "Isi laporan di GitHub",
-    installTitle: "Pasang dengan satu perintah",
-    installText: "Unduh filenya dari halaman rilis, lalu pasang dari folder unduhan. Setelah itu buka Sapa di menu aplikasi, dan ikuti langkahnya.",
+    installTitle: "Unduh, lalu jalankan satu perintah",
+    installText: "Ambil filenya dari halaman rilis, lalu jalankan perintah ini di folder unduhan. Setelah itu buka Sapa di menu aplikasi, dan ikuti langkahnya.",
     systems: [
         { name: "Ubuntu dan Debian", from: "Ubuntu 24.04 atau Debian 13 ke atas", file: "Unduh .deb", command: "sudo apt install ./sapa_*_amd64.deb" },
         { name: "Fedora dan Red Hat", from: "Fedora 44 ke atas, RHEL 10, AlmaLinux 10, Rocky Linux 10", file: "Unduh .rpm", command: "sudo dnf install ./sapa-*.x86_64.rpm" },
@@ -119,7 +119,7 @@ const id = {
     written: "Ditulis oleh",
     updated: "Diperbarui",
     tryTitle: "Punya laptop dengan kamera Windows Hello?",
-    tryText: "Sapa gratis, dan memasangnya belum mengubah login lu sebelum lu nyalakan.",
+    tryText: "Sapa gratis, dan login lu belum berubah sebelum lu nyalakan.",
     copy: "Salin",
     copied: "Tersalin",
     safetyTitle: "Baca dulu sebelum lu andalkan",

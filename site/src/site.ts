@@ -16,7 +16,7 @@ export const PATHS = {
     home: { id: "/", en: "/en/" },
     how: { id: "/cara-kerja", en: "/en/how-it-works" },
     laptops: { id: "/laptop", en: "/en/laptops" },
-    install: { id: "/pasang", en: "/en/install" },
+    install: { id: "/unduh", en: "/en/install" },
     safety: { id: "/keamanan", en: "/en/safety" },
     guides: { id: "/panduan", en: "/en/guides" },
 } as const satisfies Record<string, Record<Lang, string>>;

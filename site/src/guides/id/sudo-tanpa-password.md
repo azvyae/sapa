@@ -39,7 +39,7 @@ Centang *Fingerprint authentication* di perintah terakhir. Lu harus menyentuh se
 
 ## Cara 4: wajah
 
-Di laptop dengan kamera Windows Hello, `sudo` bisa melihat wajah lu dulu dan meminta password kalau gagal. [Pasang Sapa](/pasang), kenalkan wajah lu, lalu biarkan pilihan untuk hak administrator menyala.
+Di laptop dengan kamera Windows Hello, `sudo` bisa melihat wajah lu dulu dan meminta password kalau gagal. [Unduh Sapa](/unduh), kenalkan wajah lu, lalu biarkan pilihan untuk hak administrator menyala.
 
 Praktis, karena tangan lu tetap di keyboard. Kekurangannya juga di situ, karena lu nggak perlu melakukan apa-apa buat berkata ya.
 

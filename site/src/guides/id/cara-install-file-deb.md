@@ -2,7 +2,7 @@
 title: Cara install file .deb di Ubuntu, plus solusi errornya
 h1: Cara install file .deb di Ubuntu
 label: Install file .deb
-description: Pasang file .deb di Ubuntu lewat klik dua kali atau apt, cek dulu apakah filenya aman, dan atasi error dependensi atau arsitektur yang salah.
+description: Install file .deb di Ubuntu lewat klik dua kali atau apt, cek dulu apakah filenya aman, dan atasi error dependensi atau arsitektur yang salah.
 next: face-unlock-ubuntu sudo-tanpa-password lupa-password-ubuntu
 ---
 Cara paling aman memasang file `.deb` adalah `sudo apt install ./namafile.deb` dari folder tempat file itu berada. `apt` ikut memasang semua yang dibutuhkan. Klik dua kali juga bisa di Ubuntu versi baru.
@@ -24,7 +24,7 @@ App Center akan memperingatkan bahwa paketnya dari pihak ketiga. Itu benar, dan 
 
 ## Sebelum memasang, cek dulu
 
-File `.deb` berjalan sebagai administrator saat dipasang, jadi bisa mengubah apa saja. Tiga hal ini cepat dicek.
+File `.deb` berjalan sebagai administrator saat di-install, jadi bisa mengubah apa saja. Tiga hal ini cepat dicek.
 
 1. **Dari mana asalnya?** Unduh dari situs pembuatnya atau halaman rilis di GitHub, jangan dari situs kumpulan unduhan.
 2. **Apa isinya?**
@@ -66,7 +66,7 @@ Paketnya dibuat untuk Ubuntu yang lebih baru. Cari versi yang cocok dengan siste
 
 ### Download is performed unsandboxed as root
 
-Cuma pemberitahuan, dan paketnya tetap terpasang. Pesan ini muncul karena `apt` nggak boleh membaca folder pribadi lu.
+Cuma pemberitahuan, dan paketnya tetap ter-install. Pesan ini muncul karena `apt` nggak boleh membaca folder pribadi lu.
 
 ### Could not get lock /var/lib/dpkg/lock-frontend
 
@@ -85,7 +85,7 @@ Pakai `sudo apt purge namapaket` kalau pengaturannya mau ikut dihapus.
 
 ## Bagaimana dengan pembaruan?
 
-File `.deb` yang berdiri sendiri nggak diperbarui bersama Ubuntu. Sebagian aplikasi, misalnya Chrome, menambahkan sumbernya sendiri saat dipasang, jadi ikut diperbarui. Untuk yang lain, unduh versi baru dan pasang dengan cara yang sama. Pengaturan lama biasanya tetap ada.
+File `.deb` yang berdiri sendiri nggak diperbarui bersama Ubuntu. Sebagian aplikasi, misalnya Chrome, menambahkan sumbernya sendiri saat di-install, jadi ikut diperbarui. Untuk yang lain, unduh versi baru dan install dengan cara yang sama. Pengaturan lama biasanya tetap ada.
 
 ## Pertanyaan
 

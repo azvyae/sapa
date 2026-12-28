@@ -11,7 +11,7 @@ Windows Hello adalah fitur login Windows pakai wajah, sidik jari, atau PIN, dan 
 ## Yang harus ada di laptop lu
 
 - **Kamera inframerah.** Webcam biasa sulit membedakan lu dari foto lu. Laptop dengan Windows Hello punya sensor kedua yang melihat cahaya inframerah, lengkap dengan lampu kecilnya.
-- **Tersambung lewat USB.** Kebanyakan kamera laptop begitu, walaupun terpasang di dalam. Microsoft Surface dan sebagian laptop tipis dengan chip Intel baru memakai jalur lain bernama MIPI, dan aplikasi yang ada belum bisa membacanya.
+- **Tersambung lewat USB.** Kebanyakan kamera laptop begitu, walaupun letaknya di dalam. Microsoft Surface dan sebagian laptop tipis dengan chip Intel baru memakai jalur lain bernama MIPI, dan aplikasi yang ada belum bisa membacanya.
 - **Lampu yang bisa dinyalakan dari Linux.** Banyak kamera mulai dengan lampu mati. Windows menyalakannya lewat kontrol yang didokumentasikan Microsoft, dan aplikasi di Linux harus melakukan hal yang sama.
 
 Belum tahu laptop lu punya atau nggak? Ikuti [cara cek kamera IR laptop](/kamera-ir-laptop), lima menit selesai.
@@ -40,7 +40,7 @@ Windows mengatasinya dengan chip TPM. Di Linux juga bisa: password dikunci denga
 - **Biopass** menggabungkan wajah dan sidik jari dalam satu aplikasi.
 - **Sapa** buatan gw. Satu file untuk Ubuntu, Debian, Fedora, Red Hat, atau Arch, lampunya dinyalakan ulang di setiap scan, dan jendela hak admin langsung jalan. Umurnya masih muda, dan kameranya baru dites di satu laptop.
 
-Kalau lu pakai Ubuntu, lanjut ke [cara pasang face unlock di Ubuntu](/face-unlock-ubuntu).
+Kalau lu pakai Ubuntu, lanjut ke [cara install face unlock di Ubuntu](/face-unlock-ubuntu).
 
 ## Seberapa aman?
 

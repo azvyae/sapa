@@ -69,7 +69,7 @@ fprintd-enroll
 
 ## Sensornya nggak didukung?
 
-Lihat apakah laptop lu punya kamera inframerah. Banyak laptop dengan Windows Hello punya keduanya, dan kameranya sering bisa dipakai walaupun sensor jarinya nggak. Ikuti [cara cek kamera IR laptop](/kamera-ir-laptop), lalu [pasang face unlock di Ubuntu](/face-unlock-ubuntu).
+Lihat apakah laptop lu punya kamera inframerah. Banyak laptop dengan Windows Hello punya keduanya, dan kameranya sering bisa dipakai walaupun sensor jarinya nggak. Ikuti [cara cek kamera IR laptop](/kamera-ir-laptop), lalu [install face unlock di Ubuntu](/face-unlock-ubuntu).
 
 Keduanya juga bisa dipakai bersama. Di Sapa, wajah dicek dulu, lalu jari, lalu password.
 

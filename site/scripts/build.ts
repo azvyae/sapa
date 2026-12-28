@@ -80,6 +80,8 @@ export async function render(): Promise<Map<string, string | Uint8Array>> {
     files.set("/llms.txt", overview());
     files.set("/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
     files.set("/_headers", HEADERS);
+    // The address this page had until 28 December 2026.
+    files.set("/_redirects", `/pasang ${PATHS.install.id} 301\n`);
     return files;
 }
 

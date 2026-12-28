@@ -22,7 +22,7 @@ Chrome cuma kebetulan aplikasi pertama yang membutuhkannya. VS Code, Brave, Slac
 
 Ini solusi paling sering dibutuhkan setelah ganti password.
 
-1. Pasang aplikasinya dengan `sudo apt install seahorse`, lalu buka **Passwords and Keys**. Di Ubuntu berbahasa Indonesia namanya *Sandi dan Kunci*.
+1. Install aplikasinya dengan `sudo apt install seahorse`, lalu buka **Passwords and Keys**. Di Ubuntu berbahasa Indonesia namanya *Sandi dan Kunci*.
 2. Klik kanan **Login**, pilih **Change Password**.
 3. Masukkan password lama, lalu password login lu yang sekarang dua kali.
 
