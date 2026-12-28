@@ -10,6 +10,7 @@ import { fileOf, LANGS, ORIGIN, type PageKey, PATHS, shareImage, UPDATED } from 
 const SITE = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(SITE, path));
 
+// Chrome styles an XML file with inline CSS of its own, so the sitemap needs a policy that allows it and its small arrows.
 const HEADERS = `/*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
@@ -20,6 +21,10 @@ const HEADERS = `/*
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/sitemap.xml
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 `;
 
 /** The site in a few lines, for programs that read rather than look. */
