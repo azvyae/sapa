@@ -119,3 +119,10 @@ test("springs keep their speed and pulls resist", () => {
     expect(motionAt(rising, 0.12).v).toBeCloseTo(4.19, 1);
     expect(motionAt(retarget(rising, 0, 0.12), 0.12).v).toBeCloseTo(4.19, 1);
 });
+
+test("only the sitemap may have inline styles, for Chrome's own XML viewer", () => {
+    const [all, map] = page("/_headers").split("/sitemap.xml\n");
+    expect(all).not.toContain("unsafe");
+    expect(map).toStartWith("  ! Content-Security-Policy\n");
+    expect(map).toContain("style-src 'unsafe-inline'; img-src data:");
+});
