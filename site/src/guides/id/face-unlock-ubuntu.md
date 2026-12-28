@@ -5,7 +5,7 @@ label: Face unlock di Ubuntu
 description: Login Ubuntu pakai wajah dari kamera Windows Hello. Langkahnya dari cek kamera sampai sudo, plus solusi kalau wajah nggak dikenali atau lampu mati.
 next: kamera-ir-laptop keyring-ubuntu cara-install-file-deb
 ---
-Face unlock di Ubuntu butuh laptop dengan kamera inframerah dan satu aplikasi tambahan, karena Ubuntu sendiri belum menyediakannya. Dengan Sapa, pemasangannya terdiri dari satu file `.deb` dan beberapa klik.
+Face unlock di Ubuntu butuh laptop dengan kamera inframerah dan satu aplikasi tambahan, karena Ubuntu sendiri belum menyediakannya. Dengan Sapa, lu cukup butuh satu file `.deb` dan beberapa klik.
 
 Panduan ini untuk Ubuntu 24.04 ke atas dan turunannya yang memakai dasar yang sama. Debian 13 juga bisa.
 
