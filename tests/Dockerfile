@@ -10,7 +10,7 @@ RUN if command -v apt-get >/dev/null; then \
     elif command -v pacman >/dev/null; then \
         pacman -Syu --noconfirm --needed pam pambase polkit systemd python python-gobject gtk4 libadwaita \
         sudo procps-ng util-linux gnome-keyring dbus glib2 diffutils && \
-        echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel; \
+        echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel && chmod 440 /etc/sudoers.d/wheel; \
     else \
         { ! grep -q almalinux /etc/os-release || { dnf install -yq epel-release && dnf config-manager --set-enabled crb; }; } && \
         dnf install -yq --setopt=install_weak_deps=False \

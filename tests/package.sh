@@ -177,7 +177,7 @@ step "sudo -n asks only while agents may"
 agents() { helper budi "{\"cmd\":\"config\",\"config\":{\"programs\":$1}}" >/dev/null; }
 agents true
 [ "$(stat -c '%a %U' /etc/sudoers.d/sapa)" = "440 root" ] || fail "$(ls -la /etc/sudoers.d)"
-visudo -c >/dev/null || fail "$(visudo -c 2>&1)"
+visudo -cf /etc/sudoers.d/sapa || fail "sudo does not understand it"
 agents false
 [ ! -e /etc/sudoers.d/sapa ] || fail "sudo still asks"
 helper budi '{"cmd":"config","config":{"admin":false}}' >/dev/null
