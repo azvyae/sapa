@@ -177,7 +177,10 @@ impl Account {
                 }
             }
             Request::ForgetPassword => vault::delete(self.uid, &self.name)?,
-            Request::Config { config } => store::save_config(&config)?,
+            Request::Config { config } => {
+                store::save_config(&config)?;
+                pam::let_agents_ask()?;
+            }
             Request::RemoveLook { index } => {
                 if let Some(mut f) = store::faces(self.uid, &self.name)? {
                     if index < f.looks.len() {

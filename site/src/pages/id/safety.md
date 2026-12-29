@@ -12,11 +12,17 @@ Nggak ada yang dikirim ke internet. Service-nya bahkan nggak punya akses jaringa
 
 - Login lewat SSH, dan semua program yang dijalankan dari sana.
 - Akun lain di laptop yang sama, juga saat mereka memakai `su` atau `pkexec`.
-- Service sistem dan tugas terjadwal.
+- Service sistem.
 - Permintaan saat layar laptop ditutup.
 - Kamera bawaan palsu. Kamera asli dikenali dari letaknya di dalam laptop.
 
 Setelah lima wajah salah berturut-turut, hanya password yang diterima. Hitungannya tetap ada walaupun laptop dinyalakan ulang.
+
+## Kalau yang minta adalah program
+
+Kalau lu sendiri yang mengetik `sudo` atau mengklik di aplikasi, wajah lu langsung dicek. Agent AI, skrip, dan tugas terjadwal harus lewat jendela dulu. Isinya siapa yang minta dan perintah lengkapnya, dan wajah lu baru dicek setelah lu menggeser slidernya. Slider itu butuh mouse, touchpad, atau keyboard sungguhan, jadi program yang mengendalikan layar nggak bisa menyetujui dirinya sendiri.
+
+Buat membedakannya, Sapa mendengarkan Enter, panah kanan, klik, dan sentuhan. Tombol lain dibuang sistem sebelum sampai ke Sapa.
 
 ## Seberapa sering orang lain lolos
 

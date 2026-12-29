@@ -28,7 +28,7 @@ Do not read too much into that number. Those were ordinary photos rather than in
 
 This is the one most people miss. You sit in front of the laptop all day, so your face says yes whenever something asks. A harmful program can start `sudo` and your face approves it before you have read a word.
 
-You can turn off face unlock for admin rights and keep it for the lock screen. In Sapa that is one switch.
+Sapa checks your face right away only when you typed the command or clicked yourself. For a program it opens a window with the command, and you move a slider first. You can also turn off face unlock for admin rights and keep it for the lock screen.
 
 ## Against a thief
 

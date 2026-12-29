@@ -66,6 +66,28 @@ pub fn set(on: bool) -> Result<()> {
         (Way::Fedora, true) => authselect_on(),
         (Way::Fedora, false) => authselect_off(),
         (Way::Arch, _) => edit_directly(on),
+    }?;
+    let_agents_ask()
+}
+
+const SUDOERS: &str = "/etc/sudoers.d/sapa";
+
+/// AI agents run `sudo -n`, which fails without asking anyone unless this setting is there.
+///
+/// It lets nobody in. sudo only goes through the login modules before it gives up, and Sapa's asks
+/// in a window. The next one wants a password and gets none.
+pub fn let_agents_ask() -> Result<()> {
+    let c = crate::store::config();
+    let path = Path::new(SUDOERS);
+    if enabled() && c.admin && c.programs && path.parent().is_some_and(Path::is_dir) {
+        let text = "# Written by Sapa: lets \"sudo -n\", as AI agents use it, ask for a face check.\n\
+            # Turn it off in the Sapa app under \"AI agents and scripts\".\n\
+            Defaults noninteractive_auth\n";
+        return crate::store::write_atomic(path, text.as_bytes(), 0o440);
+    }
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).context(SUDOERS),
+        _ => Ok(()),
     }
 }
 

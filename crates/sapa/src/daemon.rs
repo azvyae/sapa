@@ -6,21 +6,27 @@
 //!
 //! Protocol, one request per connection, fields separated by tabs:
 //!   `AUTH service user origin-uid origin-pid` -> `WAIT`, then `OK hex-password`, `OK -` or `NO reason`
+//!                                                `ASK` comes first if a person has to agree in a window
 //!   `PASS service user hex`                   -> `DONE`, after a password was accepted
 //!
 //! Setuid programs and polkit's helper connect as root whoever started them, so the
 //! module says who asked. That is believed from root only; pid 0 means the peer itself.
 
+use crate::ask::{self, Card, Window};
 use crate::auth::{allowed, purpose, recognise, Purpose, Refusal};
+use crate::hand::{self, Process};
+use crate::keys::{self, Presses};
+use crate::polkit::{self, Requests};
 use crate::store::{self, models_dir};
 use crate::vision::Vision;
-use crate::{sys, vault};
+use crate::{pam, sys, vault};
 use anyhow::{Context, Result};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
@@ -30,7 +36,7 @@ const RUN: &str = "/run/sapa";
 /// Kept on disk, so switching the laptop off and on does not give new attempts.
 const MISSES: &str = "/var/lib/sapa/misses";
 const SOCKET: &str = "/run/sapa/sapa.sock";
-/// The models take about 150 MB, so the service leaves when idle and comes back on demand.
+/// The models take about 150 MB, so an idle service lets go of them.
 const IDLE: Duration = Duration::from_secs(180);
 /// Requests of ordinary accounts served at once, so none of them can use up what others need.
 const MAX_OPEN: usize = 16;
@@ -41,6 +47,15 @@ const MAX_MISMATCHES: u32 = 5;
 struct State {
     vision: Mutex<Option<Arc<Vision>>>,
     camera: Mutex<()>,
+    /// One window at a time.
+    window: Mutex<()>,
+    presses: Arc<Presses>,
+    requests: Arc<Requests>,
+    /// Requests that were asked about once and got no yes. When they come back, somebody is typing
+    /// a password, or sudo is trying again on its own.
+    settled: Mutex<Vec<String>>,
+    /// Commands the person typed themselves.
+    typed: Mutex<Vec<String>>,
     active: AtomicUsize,
     /// Open requests that do not come from root.
     plain: AtomicUsize,
@@ -178,15 +193,102 @@ fn handle(state: &State, from: Peer, mut s: UnixStream) -> Result<()> {
 }
 
 /// A login screen that restarts asks again before its last scan has noticed and stopped.
-fn take(m: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
-    let end = Instant::now() + Duration::from_millis(1500);
+const SOON: Duration = Duration::from_millis(1500);
+
+fn take<'a>(m: &'a Mutex<()>, patience: Duration, gone: &dyn Fn() -> bool) -> Option<MutexGuard<'a, ()>> {
+    let end = Instant::now() + patience;
     loop {
         match m.try_lock() {
             Ok(g) => return Some(g),
             Err(TryLockError::Poisoned(p)) => return Some(p.into_inner()),
-            Err(TryLockError::WouldBlock) if Instant::now() > end => return None,
+            Err(TryLockError::WouldBlock) if Instant::now() > end || gone() => return None,
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(30)),
         }
+    }
+}
+
+fn remember(list: &mut Vec<String>, ids: impl IntoIterator<Item = String>) {
+    let old = list.len().saturating_sub(50);
+    list.drain(..old);
+    list.extend(ids);
+}
+
+/// A request nobody at the laptop is known to have made.
+struct Question {
+    /// The requests a yes would cover.
+    ids: Vec<String>,
+    card: Card,
+}
+
+fn question(uid: u32, asked: &[(String, Option<String>, Vec<Process>)]) -> Question {
+    let asker = asked.first().and_then(|(.., l)| l.first());
+    let what = |(_, message, line): &(String, Option<String>, Vec<Process>)| {
+        let command = line.first().map(hand::command);
+        [message.as_ref().map(|m| hand::plain(m, 1000)), command].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    };
+    let mut who: Vec<String> = asked.iter().map(|(.., l)| hand::who(l)).collect();
+    who.dedup();
+    if who.is_empty() {
+        who.push("An app".into());
+    }
+    Question {
+        ids: asked.iter().map(|(id, ..)| id.clone()).collect(),
+        card: Card {
+            uid,
+            who: who.join(" and "),
+            what: asked.iter().map(what).collect::<Vec<_>>().join("\n\n"),
+            why: asker.and_then(|p| hand::reason(p.pid)),
+            folder: asker.and_then(|p| hand::folder(p.pid)),
+            seconds: ask::PATIENCE.as_secs(),
+        },
+    }
+}
+
+impl State {
+    /// None if the person at the laptop asked for this themselves.
+    fn question(&self, service: &str, pid: i32, uid: u32) -> Option<Question> {
+        if service != "polkit-1" {
+            let line = hand::line(pid);
+            let id = line.first().map_or("unknown".into(), |p| format!("{} {:?}", p.pid, p.started));
+            // sudo asks again after a wrong password, but the key was pressed only once.
+            let mut typed = self.typed.lock().unwrap_or_else(|p| p.into_inner());
+            if typed.contains(&id) {
+                return None;
+            }
+            if hand::by_hand(&line, keys::now(), &self.presses) {
+                remember(&mut typed, [id]);
+                return None;
+            }
+            return Some(question(uid, &[(id, None, line)]));
+        }
+        // Polkit's message to the desktop came before this request, but it may still be on its way here.
+        let end = Instant::now() + Duration::from_millis(300);
+        let open = loop {
+            let open = self.requests.open();
+            if !open.is_empty() || Instant::now() > end {
+                break open;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // Nothing says which of several dialogs this is. So all have to be by hand, and the window
+        // shows every one that is not.
+        let programs: Vec<_> = open
+            .iter()
+            .filter(|r| !r.by_hand)
+            .map(|r| (r.id.clone(), Some(r.message.clone()), r.line.clone()))
+            .collect();
+        if !open.is_empty() && programs.is_empty() {
+            return None;
+        }
+        let mut q = question(uid, &programs);
+        if q.ids.is_empty() {
+            q.ids.push("unknown dialog".into());
+        }
+        Some(q)
+    }
+
+    fn settled(&self) -> MutexGuard<'_, Vec<String>> {
+        self.settled.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -202,7 +304,8 @@ fn check(
     uid: u32,
 ) -> Result<(), Refusal> {
     let purpose = purpose(service).ok_or(Refusal::Disabled)?;
-    if (from.uid != 0 && from.uid != uid) || !allowed(purpose, &store::config()) {
+    let config = store::config();
+    if (from.uid != 0 && from.uid != uid) || !allowed(purpose, &config) {
         return Err(Refusal::Disabled);
     }
     let asker = origin(from, rest).ok_or(Refusal::Remote)?;
@@ -227,10 +330,71 @@ fn check(
     if misses(uid) >= MAX_MISMATCHES {
         return Err(Refusal::Locked);
     }
-    let _guard = take(&state.camera).ok_or(Refusal::CameraBusy)?;
-    let _ = s.write_all(b"WAIT\n");
     let watch = s.try_clone().map_err(|_| Refusal::Broken)?;
-    match recognise(|| state.vision(), &faces, &|| hung_up(&watch)) {
+    let gone = || hung_up(&watch);
+    let question = match purpose {
+        Purpose::Admin => state.question(service, asker.pid, uid),
+        Purpose::Login => None,
+    };
+    let Some(q) = question else { return scan(state, s, &faces, service, user, uid, &gone) };
+
+    if q.ids.iter().all(|id| state.settled().contains(id)) {
+        return Err(Refusal::Disabled);
+    }
+    let refuse = |r: Refusal| {
+        eprintln!("{service}: {user} not recognised: {}, asked by {}", r.code(), q.card.who);
+        remember(&mut state.settled(), q.ids.iter().cloned());
+        Err(r)
+    };
+    if !config.programs {
+        return refuse(Refusal::Programs);
+    }
+    let _ = s.write_all(b"ASK\n");
+    let Some(_turn) = take(&state.window, ask::PATIENCE, &gone) else { return refuse(Refusal::NoAnswer) };
+    let mut window = match Window::open(&q.card) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("window: {e:#}");
+            return refuse(Refusal::NoWindow);
+        }
+    };
+    loop {
+        if let Err(r) = window.wait(&state.presses, &gone) {
+            return refuse(r);
+        }
+        window.say("look", "Look at the camera");
+        let result = scan(state, s, &faces, service, user, uid, &|| gone() || window.closed());
+        match result {
+            Ok(()) => {
+                eprintln!("{service}: {user} agreed to what {} asked for", q.card.who);
+                state.requests.done(&q.ids);
+                window.say("done", "Approved");
+                return Ok(());
+            }
+            Err(Refusal::Cancelled) if !gone() => return refuse(Refusal::Declined),
+            // Agents cannot type a password instead, so a bad scan gets another chance.
+            Err(Refusal::Mismatch) if misses(uid) < MAX_MISMATCHES => window.say("again", "Face not recognised"),
+            Err(Refusal::NoFace) => window.say("again", "No face in view"),
+            Err(Refusal::NoLight) => window.say("again", "The infrared light did not come on"),
+            Err(Refusal::CameraBusy) => window.say("again", "The infrared camera is in use"),
+            Err(r) => return refuse(r),
+        }
+    }
+}
+
+/// One look through the camera.
+fn scan(
+    state: &State,
+    s: &mut UnixStream,
+    faces: &store::Faces,
+    service: &str,
+    user: &str,
+    uid: u32,
+    gone: &dyn Fn() -> bool,
+) -> Result<(), Refusal> {
+    let _guard = take(&state.camera, SOON, gone).ok_or(Refusal::CameraBusy)?;
+    let _ = s.write_all(b"WAIT\n");
+    match recognise(|| state.vision(), faces, gone) {
         Ok(m) => {
             set_misses(uid, 0);
             eprintln!("{service}: recognised {user}, score {:.2}, {} ms", m.score, m.took.as_millis());
@@ -273,15 +437,28 @@ fn listener() -> Result<UnixListener> {
     Ok(l)
 }
 
+/// Only somebody who was watching before a request can say whether a key was pressed for it. So
+/// while a face may give administrator rights, the service stays.
+fn stays() -> bool {
+    store::config().admin && pam::enabled()
+}
+
 pub fn run() -> Result<()> {
     let l = listener()?;
     l.set_nonblocking(true)?;
     let state = Arc::new(State::default());
     let mut idle = Instant::now();
+    let mut watching = false;
     loop {
+        if !watching && stays() {
+            watching = true;
+            keys::watch(state.presses.clone());
+            polkit::watch(state.requests.clone(), state.presses.clone());
+        }
+        let loaded = state.vision.lock().unwrap_or_else(|p| p.into_inner()).is_some();
         let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one valid pollfd.
-        unsafe { libc::poll(&mut p, 1, 5000) };
+        unsafe { libc::poll(&mut p, 1, if watching && !loaded { 60_000 } else { 5000 }) };
         if state.active.load(Ordering::SeqCst) > 0 {
             idle = Instant::now();
         }
@@ -313,6 +490,17 @@ pub fn run() -> Result<()> {
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if idle.elapsed() > IDLE {
+                    let stay = stays();
+                    if stay && !loaded {
+                        idle = Instant::now();
+                        continue;
+                    }
+                    state.requests.stop();
+                    if stay {
+                        // Starts over as a small process. It keeps its number, so systemd's socket stays valid.
+                        let e = std::process::Command::new("/usr/bin/sapa").arg("daemon").exec();
+                        eprintln!("restart: {e}");
+                    }
                     return Ok(());
                 }
             }
@@ -351,7 +539,8 @@ mod tests {
         let m = Mutex::new(());
         std::thread::scope(|s| {
             let g = m.lock().unwrap();
-            let t = s.spawn(|| take(&m).is_some());
+            assert!(take(&m, SOON, &|| true).is_none());
+            let t = s.spawn(|| take(&m, SOON, &|| false).is_some());
             std::thread::sleep(Duration::from_millis(100));
             drop(g);
             assert!(t.join().unwrap());

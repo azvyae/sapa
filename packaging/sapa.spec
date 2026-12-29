@@ -18,7 +18,7 @@ Requires:       systemd >= 254
 Requires:       /usr/bin/pkexec
 Requires:       python3 >= 3.10
 Requires:       python3-gobject
-Requires:       gtk4
+Requires:       gtk4 >= 4.14
 Requires:       libadwaita >= 1.4
 Requires:       (policycoreutils if selinux-policy-targeted)
 Recommends:     tpm2-tss
@@ -81,6 +81,8 @@ sapa refresh || :
 /usr/lib64/security/pam_sapa.so
 /usr/lib/systemd/system/sapa.service
 /usr/lib/systemd/system/sapa.socket
+/usr/lib/systemd/system/sapa-window.socket
+/usr/lib/systemd/system/sapa-window@.service
 /usr/share/sapa
 /usr/share/applications/dev.azvya.Sapa.desktop
 /usr/share/icons/hicolor/scalable/apps/dev.azvya.Sapa.svg

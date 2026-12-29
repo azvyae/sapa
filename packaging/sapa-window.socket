@@ -1,0 +1,10 @@
+[Unit]
+Description=Questions of the Sapa service
+PartOf=sapa.service
+
+[Socket]
+ListenStream=/run/sapa/window.sock
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=4

@@ -87,6 +87,11 @@ fake ok
 login </dev/null
 as_budi 'sudo -k; sudo -S true </dev/null'
 grep -q "^AUTH.sudo.budi" /tmp/requests || fail "sudo did not ask for the face"
+as_budi 'sudo -k; sudo -n true </dev/null' || fail "sudo -n does not ask, so AI agents cannot"
+
+step "the module waits while a person is asked"
+fake ask
+as_budi 'sudo -k; sudo -n true </dev/null' || fail "gave up too early"
 
 step "face refused: password works and is reported once"
 fake no
@@ -167,6 +172,16 @@ for r in '{"cmd":"config","config":{"admin":true}}' '{"cmd":"disable"}' '{"cmd":
     helper ani "$r" | grep -q "An administrator has to do it" || fail "$r"
 done
 grep -q '"admin": false' /etc/sapa/config.json || fail "setting changed"
+
+step "sudo -n asks only while agents may"
+agents() { helper budi "{\"cmd\":\"config\",\"config\":{\"programs\":$1}}" >/dev/null; }
+agents true
+[ "$(stat -c '%a %U' /etc/sudoers.d/sapa)" = "440 root" ] || fail "$(ls -la /etc/sudoers.d)"
+visudo -cf /etc/sudoers.d/sapa || fail "sudo does not understand it"
+agents false
+[ ! -e /etc/sudoers.d/sapa ] || fail "sudo still asks"
+helper budi '{"cmd":"config","config":{"admin":false}}' >/dev/null
+[ ! -e /etc/sudoers.d/sapa ] || fail "sudo asks although administrator rights are off"
 grep -q pam_sapa.so "/etc/pam.d/${files[0]}" || fail "switched off"
 helper budi '{"cmd":"status"}' | grep -q '"admin":true' || fail "budi is an administrator"
 [ "$debian" ] || return 0
@@ -316,7 +331,7 @@ fake none
 take_away
 for f in "${files[@]}"; do cmp "/tmp/before/$f" "/etc/pam.d/$f"; done
 echo 'right horse' | pamtester gdm-password budi authenticate
-[ ! -e /etc/sapa ] && [ ! -e /var/lib/sapa ] || fail "files left behind"
+[ ! -e /etc/sapa ] && [ ! -e /var/lib/sapa ] && [ ! -e /etc/sudoers.d/sapa ] || fail "files left behind"
 }
 
 for part in "${@:-auth origin settings profile timeout keyring removal}"; do for p in $part; do "part_$p"; done; done

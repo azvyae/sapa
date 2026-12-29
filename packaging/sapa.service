@@ -2,7 +2,8 @@
 Description=Sapa face unlock
 Documentation=https://github.com/azvyae/sapa
 Requires=sapa.socket
-After=sapa.socket
+Wants=sapa-window.socket
+After=sapa.socket sapa-window.socket
 
 [Service]
 ExecStart=/usr/bin/sapa daemon
@@ -12,9 +13,10 @@ StateDirectory=sapa
 StateDirectoryMode=0700
 UMask=0077
 
-# The camera, the TPM and nothing else.
+# The camera, the TPM, and whether a key was pressed (Enter, right arrow, clicks: see keys.rs).
 DevicePolicy=closed
 DeviceAllow=char-video4linux rw
+DeviceAllow=char-input r
 DeviceAllow=char-tpm rw
 DeviceAllow=/dev/tpmrm0 rw
 PrivateNetwork=yes

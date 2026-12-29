@@ -58,11 +58,11 @@ A face has one advantage over a finger here. Your hands stay on the keyboard. Sa
 2. Let it learn your face.
 3. Leave the switch for administrator rights on.
 
-From then on `sudo` looks at you first and shows the password prompt if that fails. App prompts do the same. SSH sessions and other accounts always get the password prompt, because the person at the desk did not ask for anything.
+From then on `sudo` looks at you first and shows the password prompt if that fails. App prompts do the same. If a script or an AI agent runs `sudo`, a window asks you first. SSH sessions and other accounts always get the password prompt, because the person at the desk did not ask for anything.
 
 ## Should you?
 
-`sudo` is the last question between a program and your whole system. A password makes you stop and think. A finger you still lift on purpose. A face is there all the time, so any program you start could ask for admin rights and get a yes.
+`sudo` is the last question between a program and your whole system. A password makes you stop and think. A finger you still lift on purpose. A face is there all the time, so a tool that checks it without asking gives every program you start a yes. Sapa asks in a window when a program and not you wants admin rights.
 
 That is fine for many people on a personal laptop. If you run scripts from the internet or work with other people's data, leave faces for the lock screen and type a password for `sudo`.
 

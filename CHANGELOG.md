@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+**Sapa now asks before it checks your face for a program, and AI agents can use it.** Until now, any program could run `sudo` while you sat there, and your face said yes without you noticing. Please update.
+
+- **What you ask for yourself works as before.** Type `sudo` in a terminal, or click in an app such as Bitwarden, and Sapa checks your face right away. It knows this from real key presses and clicks, which programs cannot fake.
+- **What a program asks for opens a window.** AI agents, scripts, timers and background jobs count as programs. The window shows who asks, the whole command and the reason if there is one. Slide the face into the frame to have yours checked, or decline.
+- **Works with Claude Code, Codex, T3 Code and any other agent that runs `sudo -n`.** No password has to be handed over. `sapa agents` prints a few lines you can put into your `AGENTS.md`.
+- The window runs as an account without rights, and the slider counts only if a real mouse, touchpad, touchscreen or keyboard moved it. So an agent that controls the screen cannot approve itself.
+- The new switch "AI agents and scripts" turns this off. Programs then need your password.
+
+The window needs Wayland. On X11, and in a text console, programs get the password prompt.
+
+To tell you from a program, the Sapa service now keeps running and listens to the keyboard and the mouse. It asks the kernel for Enter, the right arrow, clicks and touches only, so it never sees what you type. With a key remapper such as keyd, which takes over the keyboard, everything counts as asked by a program.
+
 ## 1.2.0
 
 **Now also for Arch Linux.** There is a `.pkg.tar.zst`, which should suit systems based on Arch as well, as long as they use its login files.

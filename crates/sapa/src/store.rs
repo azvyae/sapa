@@ -52,11 +52,13 @@ pub struct Config {
     pub login: bool,
     /// Administrator rights: sudo, and the password dialogs of desktop apps.
     pub admin: bool,
+    /// Whether AI agents and scripts may ask for those rights, in a window.
+    pub programs: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { strictness: Strictness::Balanced, login: true, admin: true }
+        Self { strictness: Strictness::Balanced, login: true, admin: true, programs: true }
     }
 }
 
@@ -68,6 +70,7 @@ struct SavedConfig {
     strictness: Strictness,
     login: Option<bool>,
     admin: Option<bool>,
+    programs: Option<bool>,
     sudo: Option<bool>,
     apps: Option<bool>,
 }
@@ -75,7 +78,12 @@ struct SavedConfig {
 impl From<SavedConfig> for Config {
     fn from(s: SavedConfig) -> Self {
         let old = s.sudo.unwrap_or(true) && s.apps.unwrap_or(true);
-        Self { strictness: s.strictness, login: s.login.unwrap_or(true), admin: s.admin.unwrap_or(old) }
+        Self {
+            strictness: s.strictness,
+            login: s.login.unwrap_or(true),
+            admin: s.admin.unwrap_or(old),
+            programs: s.programs.unwrap_or(true),
+        }
     }
 }
 
@@ -147,7 +155,7 @@ fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 pub fn config() -> Config {
     load(Path::new(CONFIG)).map(Option::unwrap_or_default).unwrap_or_else(|e| {
         eprintln!("settings: {e:#}");
-        Config { login: false, admin: false, ..Config::default() }
+        Config { login: false, admin: false, programs: false, ..Config::default() }
     })
 }
 

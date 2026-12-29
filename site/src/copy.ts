@@ -127,7 +127,7 @@ const id = {
     safety: [
         ["Password kuat tetap lebih aman", "Face unlock dibuat supaya praktis. Orang yang sangat mirip lu mungkin bisa lolos."],
         ["Foto dan layar HP belum dites", "Sapa dibuat untuk menolak wajah di layar, karena layar nggak memantulkan lampu inframerah. Foto cetak, topeng, dan layar belum pernah dicoba langsung."],
-        ["Program lu bisa ikut minta hak admin", "Program yang lu jalankan bisa meminta hak administrator selagi lu duduk di depan laptop. Lu bisa mematikannya di aplikasi. Akun lain dan login lewat SSH selalu ditolak."],
+        ["Agent AI dan skrip harus izin dulu", "Kalau program meminta hak administrator, muncul jendela berisi siapa yang minta dan perintahnya. Wajah lu baru dicek setelah lu menggeser slidernya. Akun lain dan login lewat SSH selalu ditolak."],
         ["Enkripsi disk lu", "Password untuk keyring dikunci dengan chip TPM dan cuma dipakai di login pertama. Tanpa enkripsi disk, orang yang mencuri laptop lu masih bisa mengambilnya."],
         ["Semua tetap di laptop lu", "Nggak ada gambar yang disimpan atau dikirim. Yang disimpan cuma angka ciri wajah lu."],
     ],
@@ -267,7 +267,7 @@ const en: typeof id = {
     safety: [
         ["A strong password is still safer", "Face unlock is there for convenience. Someone who looks very much like you might get in."],
         ["Photos and phone screens are untested", "Sapa is built to refuse faces on screens, because screens do not reflect the infrared light. Printed photos, masks and screens have not been tried for real."],
-        ["Your programs can ask for admin rights", "A program you run can request administrator rights while you sit in front of the laptop. You can turn that off in the app. Other accounts and SSH logins are always refused."],
+        ["AI agents and scripts have to ask", "When a program wants administrator rights, a window shows who asks and the command. Your face is checked only after you move the slider. Other accounts and SSH logins are always refused."],
         ["Encrypt your disk", "The keyring password is locked with the TPM chip and used only at the first login. Without disk encryption, someone who steals the laptop can still get at it."],
         ["Everything stays on your laptop", "No picture is saved or sent. Only numbers describing your face are stored."],
     ],

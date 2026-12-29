@@ -12,11 +12,17 @@ Nothing is sent to the internet. The service does not even have network access.
 
 - Logins over SSH, and every program started from one.
 - Other accounts on the same laptop, also when they use `su` or `pkexec`.
-- System services and scheduled jobs.
+- System services.
 - Requests while the lid is closed.
 - A fake built-in camera. The real one is known by its place inside the laptop.
 
 After five wrong faces in a row, only the password is accepted. The count survives a restart.
+
+## When a program asks
+
+Type `sudo` yourself or click in an app, and your face is checked right away. An AI agent, a script or a scheduled job opens a window first. It shows who asks and the whole command, and your face is checked only after you move a slider. The slider needs a real mouse, touchpad or keyboard, so a program that controls the screen cannot approve itself.
+
+To tell the two apart, Sapa listens for Enter, the right arrow, clicks and touches. The system drops every other key before it reaches Sapa.
 
 ## How often someone else gets in
 
