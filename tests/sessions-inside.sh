@@ -73,13 +73,14 @@ yes "their desktop apps" at_console "$via_manager"
 
 # Nobody pressed a key for any of these, so a person has to be asked, and there is no screen for that.
 asked_by() { local what=$1 who=$2 v; shift 2; v=$(verdict "$@") || true; [[ $v == *"no-window, asked by $who" ]] || fail "$what should be asked about for $who, got: $v $(cat /tmp/output)"; echo "ok: $what: a person is asked"; }
-printf '#!/bin/bash\n%s\ntrue\n' "$asks" > /tmp/deploy.sh; chmod 755 /tmp/deploy.sh
-asked_by "a script" deploy.sh at_console /tmp/deploy.sh
+# The extra line keeps bash from turning into sudo.
+printf '%s\ntrue\n' "$asks" > /tmp/deploy.sh
+printf '%s\ntrue\n' "${asks/-kS/-kn}" > /tmp/agent.sh
+asked_by "a script" deploy.sh at_console "bash /tmp/deploy.sh"
+asked_by "sudo -n, as AI agents use it" agent.sh at_console "bash /tmp/agent.sh"
 asked_by "a background job" backup.service at_console "systemd-run --user --unit=backup --pipe --wait -q $asks"
-asked_by "sudo -n, as AI agents use it" deploy.sh at_console "sed -i s/-kS/-kn/ /tmp/deploy.sh; /tmp/deploy.sh"
 # Only polkit's message to the desktop tells who is behind a dialog.
-prompt() { at_console "python3 /src/tests/polkit-agent.py pkexec true"; }
-asked_by "an app prompt" polkit-agent.py prompt
+asked_by "an app prompt" polkit-agent.py at_console "python3 /src/tests/polkit-agent.py pkexec true"
 systemctl is-active --quiet sapa-window.socket || fail "nobody can be asked"
 
 no "a system service" systemd-run -q --uid=budi --pipe --wait sudo -kS -p '' true
