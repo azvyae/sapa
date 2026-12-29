@@ -41,7 +41,7 @@ Centang *Fingerprint authentication* di perintah terakhir. Lu harus menyentuh se
 
 Di laptop dengan kamera Windows Hello, `sudo` bisa melihat wajah lu dulu dan meminta password kalau gagal. [Unduh Sapa](/unduh), kenalkan wajah lu, lalu biarkan pilihan untuk hak administrator menyala.
 
-Praktis, karena tangan lu tetap di keyboard. Kekurangannya juga di situ, karena lu nggak perlu melakukan apa-apa buat berkata ya.
+Praktis, karena tangan lu tetap di keyboard. Kalau yang menjalankan `sudo` adalah skrip atau agent AI, muncul jendela berisi perintahnya, dan wajah lu baru dicek setelah lu menggeser slidernya.
 
 ## Bandingkan dulu
 
@@ -50,7 +50,7 @@ Praktis, karena tangan lu tetap di keyboard. Kekurangannya juga di situ, karena 
 | NOPASSWD satu perintah | Program apa pun, tapi cuma perintah itu | Skrip dan server |
 | NOPASSWD semua | Program apa pun, kapan pun | Mesin virtual sekali pakai |
 | Sidik jari | Lu, dengan satu sentuhan | Laptop dengan sensor |
-| Wajah | Program apa pun selagi lu duduk di depan laptop | Laptop pribadi |
+| Wajah | Lu, dan program yang lu izinkan lewat slider | Laptop pribadi |
 | Password | Cuma yang tahu passwordnya | Data penting |
 
 ## Alternatif: lebih jarang ditanya

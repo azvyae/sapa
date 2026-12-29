@@ -209,7 +209,8 @@ class Window(Adw.ApplicationWindow):
         self.switches = {}
         for key, title, sub in (
             ("login", "Login and lock screen", "Also opens the keyring when the password is stored"),
-            ("admin", "Administrator rights", "sudo, app installs and settings, also for programs you run"),
+            ("admin", "Administrator rights", "sudo, app installs and settings, right away when you ask for them"),
+            ("programs", "AI agents and scripts", "They may ask too. You see what for, and slide before your face is checked"),
         ):
             row = Adw.SwitchRow(title=title, subtitle=sub)
             row.connect("notify::active", self._config_changed)
@@ -486,6 +487,7 @@ class Window(Adw.ApplicationWindow):
         self.enabled.set_active(s["enabled"])
         for key, row in self.switches.items():
             row.set_active(s["config"][key])
+        self.switches["programs"].set_sensitive(s["config"]["admin"])
         self.strictness.set_selected(self.levels.index(s["config"]["strictness"]))
         cam = s["camera"]
         name = GLib.markup_escape_text(f"{cam['name']} ({cam['vid']}:{cam['pid']})") if cam else "Not found yet"

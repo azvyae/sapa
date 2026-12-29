@@ -12,6 +12,7 @@ Face unlock for Linux laptops with a Windows Hello infrared camera. One package,
 - **Opens your keyring:** Chrome and other apps do not ask for a password after a face login.
 - **Survives reboots and suspend:** the infrared light is switched on again for every single scan, and checked in the picture.
 - **Works in the dark**, and offline. Nothing leaves the laptop, no pictures are saved.
+- **Asks before a program uses your face.** An AI agent or a script that wants `sudo` opens a window first.
 - **Your password always works.** If the camera or Sapa fails, the normal prompt appears.
 
 ## Install
@@ -71,12 +72,38 @@ The camera lights every other frame. Sapa looks for a face in the lit frames and
 
 It runs as a system service, so it is ready before anyone logs in. No kernel module is needed and Secure Boot stays on.
 
+## AI agents and scripts
+
+What you ask for yourself is checked right away: `sudo` typed in a terminal, or a click in an app. When a program asks on its own, a window shows who it is and what it wants to run. Slide the face into the frame, and Sapa checks yours.
+
+This works with Claude Code, Codex, T3 Code and everything else that can run `sudo -n`, so an agent never needs your password. Tell it how with a few lines in your `AGENTS.md` or `CLAUDE.md`:
+
+```sh
+sapa agents >> ~/AGENTS.md
+```
+
+An agent can say why it asks: `SAPA_REASON="Install the missing library" sudo -n apt install libfoo`.
+
+For this, Sapa adds `Defaults noninteractive_auth` in `/etc/sudoers.d/sapa`. It lets nobody in by itself. It only makes `sudo -n` ask Sapa before it gives up. The switch "AI agents and scripts" in the app removes it.
+
+```mermaid
+flowchart LR
+    A[sudo or app prompt] --> B{Real key press or click right before it, in the same place?}
+    B -->|yes| F[Face check]
+    B -->|no| W[Window: who, what, why]
+    W -->|slider moved by hand| F
+    W -->|declined, or a minute without an answer| P[Password]
+    F -->|match| Y[Administrator rights]
+```
+
 ## Security, honestly
 
 Face unlock is for convenience. Please read this before you rely on it:
 
 - **It is weaker than a good password.** Sapa is built to refuse faces on screens, printed photos and masks have no special defence, and none of these have been tried for real yet. Someone who looks very much like you may get in too. A camera whose light does not blink cannot tell screens apart at all; the app says so.
-- **Any program you run can ask for administrator rights while you sit there,** and your face says yes. If that worries you, turn "Administrator rights" off in the app. Your own timers and user services count as such programs, and so does a program you start as another account from your terminal. So does anything that someone with SSH access to your account leaves in your service manager before they disconnect. Other accounts, SSH logins and system services never get a face check. While someone is logged in to your account remotely, or a program from such a login still runs, your face gives no administrator rights at all.
+- **Programs are asked about, but a harmful one can still trick you.** It cannot press the slider itself. It can wait until you use `sudo` and act then, or replace the `sudo` command in your terminal, as with any password. Read the command in the window before you slide. If you want none of this, turn "AI agents and scripts" off, or "Administrator rights" altogether.
+- **Other accounts, SSH logins and system services never get a face check.** While someone is logged in to your account remotely, or a program from such a login still runs, your face gives no administrator rights at all.
+- **Sapa listens for key presses** to know whether you asked. The kernel passes on Enter, the right arrow, clicks and touches and drops the rest, so Sapa never learns what you type. With a key remapper such as keyd, every request counts as one of a program, and the slider may not accept your mouse or keyboard either.
 - **The stored password** is encrypted with your TPM chip and a key on the disk. It is handed out only at the first login, to open the keyring. An administrator can read it, and so can a harmful program that already runs as you and waits for that login. If your disk is not encrypted, someone who steals the laptop and boots it from a USB stick can get it too. Use disk encryption, or skip this step in the app and type the keyring password yourself.
 - **A camera you plug in can be swapped for a fake one.** The built-in camera cannot, because Sapa accepts it only in its place inside the laptop.
 - After 5 wrong faces in a row, only the password works until you use it once. Restarting does not reset this.
@@ -93,6 +120,7 @@ sudo sapa add        # learn your face
 sudo sapa password   # let the keyring open too
 sudo sapa test       # try it
 sudo sapa on         # or: off
+sapa agents          # what to tell an AI agent
 journalctl -u sapa   # what happened
 ```
 
@@ -127,7 +155,7 @@ cargo build --release
 scripts/build-deb.sh    # or build-rpm.sh (needs rpmbuild), build-arch.sh (needs makepkg)
 ```
 
-Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/selinux.sh` (a Fedora virtual machine), `tests/app.py` (the app), `bun test` in `site/` (the website), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
+Tests: `cargo test`, `tests/package.sh` (login behaviour in a container), `tests/selinux.sh` (a Fedora virtual machine), `tests/app.py` and `tests/window.py` (the app and the asking window), `bun test` in `site/` (the website), and `cargo test --test hardware -- --ignored --nocapture` with a real camera.
 
 ## Licence
 

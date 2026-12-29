@@ -28,7 +28,7 @@ Angka itu jangan dibaca berlebihan. Yang dipakai foto biasa, bukan gambar infram
 
 Lu duduk di depan laptop seharian, jadi wajah lu selalu siap berkata ya. Program jahat bisa menjalankan `sudo`, dan wajah lu menyetujuinya sebelum lu sempat membaca apa pun.
 
-Karena itu, lu bisa mematikan wajah untuk hak administrator dan tetap memakainya buat layar terkunci. Di Sapa, itu satu tombol. Perbandingannya dengan cara lain ada di [sudo tanpa password](/sudo-tanpa-password).
+Karena itu, Sapa cuma langsung mengecek wajah kalau lu sendiri yang mengetik perintahnya atau mengklik. Kalau yang minta program, muncul jendela berisi perintahnya, dan lu harus menggeser slider dulu. Lu juga bisa mematikan wajah untuk hak administrator dan tetap memakainya buat layar terkunci. Perbandingannya dengan cara lain ada di [sudo tanpa password](/sudo-tanpa-password).
 
 ## Kalau laptopnya dicuri?
 

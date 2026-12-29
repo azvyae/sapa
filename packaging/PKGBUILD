@@ -7,7 +7,7 @@ pkgdesc="Face unlock with Windows Hello infrared cameras"
 arch=(x86_64)
 url="https://github.com/azvyae/sapa"
 license=(MIT Apache-2.0)
-depends=(pam pambase polkit 'systemd>=254' 'glibc>=2.39' gcc-libs python python-gobject gtk4 'libadwaita>=1.4')
+depends=(pam pambase polkit 'systemd>=254' 'glibc>=2.39' gcc-libs python python-gobject 'gtk4>=4.14' 'libadwaita>=1.4')
 optdepends=('tpm2-tss: protect the stored login password with the TPM')
 conflicts=(howdy)
 options=(!strip !debug)

@@ -13,6 +13,12 @@ pub enum Refusal {
     NotEnrolled,
     Disabled,
     Remote,
+    /// A program asks, and programs may not.
+    Programs,
+    /// A program asks, and there is no screen to ask the person on.
+    NoWindow,
+    NoAnswer,
+    Declined,
     LidClosed,
     Locked,
     CameraMissing,
@@ -30,6 +36,10 @@ impl Refusal {
             Self::NotEnrolled => "not-enrolled",
             Self::Disabled => "disabled",
             Self::Remote => "remote",
+            Self::Programs => "programs",
+            Self::NoWindow => "no-window",
+            Self::NoAnswer => "no-answer",
+            Self::Declined => "declined",
             Self::LidClosed => "lid-closed",
             Self::Locked => "locked",
             Self::CameraMissing => "camera-missing",

@@ -143,6 +143,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb dbus-x11
       - run: GSK_RENDERER=cairo xvfb-run dbus-run-session /usr/bin/python3 tests/app.py
+      - run: GSK_RENDERER=cairo xvfb-run dbus-run-session /usr/bin/python3 tests/window.py
 
   site:
     runs-on: ubuntu-24.04

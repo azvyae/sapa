@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Stands in for the Sapa service so the PAM module can be tested without a camera.
 
-Usage: fake-service.py MODE [HEX]   MODE: ok, no, hang, garbage
+Usage: fake-service.py MODE [HEX]   MODE: ok, ask, no, hang, garbage
 Requests are appended to /tmp/requests.
 """
 import os
@@ -27,6 +27,11 @@ while True:
         if line.startswith("PASS"):
             s.sendall(b"DONE\n")
         elif mode == "ok":
+            s.sendall(f"WAIT\nOK {secret}\n".encode())
+        elif mode == "ask":
+            # Longer than the module waits for anything but a person.
+            s.sendall(b"ASK\n")
+            time.sleep(11)
             s.sendall(f"WAIT\nOK {secret}\n".encode())
         elif mode == "no":
             s.sendall(b"WAIT\nNO mismatch\n")

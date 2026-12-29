@@ -3,6 +3,7 @@ set -e
 if [ "$1" = remove ]; then
     # Before the module leaves the disk, so logins never point at a missing file.
     pam-auth-update --package --remove sapa sapa-password
+    rm -f /etc/sudoers.d/sapa
     if [ -d /run/systemd/system ]; then
         systemctl stop sapa.socket sapa.service || true
     fi

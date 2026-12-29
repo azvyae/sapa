@@ -24,7 +24,7 @@ state = {
     "screens": True,
     "enabled": bool(ready),
     "rivals": [],
-    "config": {"strictness": "balanced", "login": True, "admin": True},
+    "config": {"strictness": "balanced", "login": True, "admin": True, "programs": True},
 }
 
 

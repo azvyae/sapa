@@ -24,7 +24,7 @@ Version: $version
 Architecture: amd64
 Maintainer: azvyae <azvyae@users.noreply.github.com>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: libc6 (>= $glibc), libgcc-s1, libpam0g, libpam-runtime (>= 1.5), libpam-modules-bin, systemd (>= 254), pkexec | policykit-1, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4)
+Depends: libc6 (>= $glibc), libgcc-s1, libpam0g, libpam-runtime (>= 1.5), libpam-modules-bin, systemd (>= 254), pkexec | policykit-1, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-adw-1 (>= 1.4)
 Recommends: libtss2-esys-3.0.2-0t64 | libtss2-esys-3.0.2-0, libtss2-rc0t64 | libtss2-rc0, libtss2-mu-4.0.1-0t64 | libtss2-mu0
 Conflicts: howdy
 Section: admin

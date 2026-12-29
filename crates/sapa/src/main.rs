@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use sapa::{auth, camera, daemon, enroll, helper, pam, scan, store, sys, usb, vault, vision};
+use sapa::{ask, auth, camera, daemon, enroll, helper, pam, scan, store, sys, usb, vault, vision};
 use std::io::Write;
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ Sapa: face unlock for Windows Hello infrared cameras
   sudo sapa password   store your login password so the keyring opens too
   sudo sapa test       try to recognise you
   sudo sapa on|off     use face unlock for login, sudo and app prompts, or stop
+  sapa agents          what to tell an AI agent, so it asks you through Sapa
 
 Or open Sapa from the app menu.";
 
@@ -27,6 +28,13 @@ fn account() -> Result<(u32, String)> {
     let uid = std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     Ok((uid, sys::name_of(uid).context("unknown user")?))
 }
+
+const AGENTS: &str = "\
+Administrator rights on this computer go through Sapa, which asks me in a window and then checks my face.
+- Run the command itself with `sudo -n`. Never ask me for a password, and do not test with `sudo -n true` first.
+- Say why: `SAPA_REASON=\"one short sentence\" sudo -n <command>`. I see the reason and the whole command.
+- Every call asks me again, so put steps that belong together into one call. Give it 90 seconds.
+- If it fails, I declined or was away. Do not try again on your own. Tell me what you needed.";
 
 fn on_off(b: bool) -> &'static str {
     if b {
@@ -54,8 +62,10 @@ fn migrate() -> Result<()> {
             None => std::fs::remove_file(e.path()).map_err(Into::into),
         })
     });
-    let done: Vec<Result<()>> =
-        [camera(), store::save_config(&store::config()), pam::refresh()].into_iter().chain(vaults).collect();
+    let done: Vec<Result<()>> = [camera(), store::save_config(&store::config()), pam::refresh(), pam::let_agents_ask()]
+        .into_iter()
+        .chain(vaults)
+        .collect();
     let problems: Vec<String> = done.into_iter().filter_map(|r| Some(format!("{:#}", r.err()?))).collect();
     if !problems.is_empty() {
         bail!("{}", problems.join("; "));
@@ -85,6 +95,7 @@ fn status() -> Result<()> {
     println!("Unlock    {}", if pam::enabled() { "on" } else { "off" });
     let c = store::config();
     println!("Used for  login {}, administrator rights {}", on_off(c.login), on_off(c.admin));
+    println!("Agents    {}", if c.admin && c.programs { "may ask you in a window" } else { "need your password" });
     for r in pam::rivals() {
         println!("Warning   {r} is also active and will compete for the camera");
     }
@@ -129,6 +140,9 @@ fn main() -> Result<()> {
         }
         Some("daemon") => daemon::run()?,
         Some("helper") => helper::run()?,
+        // Started by systemd when the service has a question.
+        Some("window") => ask::run()?,
+        Some("agents") => println!("{AGENTS}"),
         Some("migrate") => migrate()?,
         // Run by the package when authselect was updated.
         Some("refresh") => {

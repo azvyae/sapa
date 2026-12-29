@@ -194,6 +194,10 @@ fn explain(reason: &str) -> Option<&'static str> {
         "no-face" => "No face in view",
         "no-light" => "The infrared light did not come on",
         "locked" => "Too many failed face checks, use your password once",
+        "programs" => "Programs may not ask for your face, see the Sapa app",
+        "no-window" => "A program asks for this, and Sapa found no screen to ask you on",
+        "no-answer" => "Nobody answered in the Sapa window",
+        "declined" => "Declined in the Sapa window",
         "remote" => "Your face counts only at this computer, and not during a remote login",
         "camera-busy" => "The infrared camera is in use",
         "camera-missing" => "The infrared camera is not available",
@@ -264,9 +268,21 @@ fn face(pam: &Pam, flags: c_int) -> Option<()> {
     let (uid, pid) = origin(pam, &service)?;
     let mut s = connect(9)?;
     s.write_all(format!("AUTH\t{service}\t{user}\t{uid}\t{pid}\n").as_bytes()).ok()?;
+    let wait = s.try_clone().ok()?;
+    let mut window = false;
     for line in BufReader::new(s).lines() {
         let mut line = line.ok()?;
         match line.split_once(' ').unwrap_or((&line, "")) {
+            // The service asks a person first. Its own limit is a minute, after a minute for others.
+            ("ASK", _) => {
+                window = true;
+                wait.set_read_timeout(Some(Duration::from_secs(140))).ok()?;
+                // Anything said to polkit opens the desktop's dialog, which would cover the window.
+                if service != "polkit-1" {
+                    pam.say(flags, "Waiting for a yes in the Sapa window");
+                }
+            }
+            ("WAIT", _) if window => {}
             ("WAIT", _) => pam.say(flags, "Look at the camera"),
             ("OK", secret) => {
                 if secret != "-" {

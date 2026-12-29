@@ -1,0 +1,375 @@
+#!/usr/bin/python3
+"""Asks before Sapa checks a face for a program: slide the face into the frame, or decline.
+
+Started by `sapa window` as an account without rights. What to show is in $SAPA_CARD. Standard
+input is a socket to the service: this sends `ready`, `yes MILLISECONDS` or `no`, and gets one JSON
+object per line back. The service checks for itself that a real device moved the slider.
+"""
+
+import json
+import os
+import socket
+from math import cos, exp, pi, sin, sqrt
+
+import gi
+
+for name, version in (("Gtk", "4.0"), ("Gdk", "4.0"), ("Gsk", "4.0"), ("Graphene", "1.0"), ("Pango", "1.0")):
+    gi.require_version(name, version)
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk, Pango  # noqa: E402
+
+CSS = """
+window { background: #17131f; color: #f4f2f7; font-family: "Adwaita Sans", "Ubuntu Sans", Cantarell, sans-serif; }
+window.csd { border-radius: 18px; }
+.bar { min-height: 0; padding: 0; border: none; background: none; box-shadow: none; }
+.who { font-size: 19px; font-weight: 700; }
+.soft { color: #b5afc2; }
+.why { font-size: 15px; }
+.command { background: #0e0b14; border-radius: 12px; }
+.command textview, .command text { background: none; color: #f4f2f7; font-family: monospace; font-size: 13px; }
+.command scrollbar { background: none; border: none; }
+.command scrollbar slider { background: #6d6580; min-width: 6px; }
+.small { font-size: 13px; }
+button.decline { background: none; border: none; box-shadow: none; color: #d5d0df; font-weight: 600; padding: 9px 22px; border-radius: 12px; }
+button.decline:hover { background: #2a2438; }
+button.decline:active { background: #352e46; }
+"""
+FACE = "M50 74c4 6 9 8 14 8s10-2 14-8"
+FRAME = "M30 46v-6a10 10 0 0 1 10-10h6M82 30h6a10 10 0 0 1 10 10v6M98 82v6a10 10 0 0 1-10 10h-6M46 98h-6a10 10 0 0 1-10-10v-6"
+
+
+def colour(text, alpha=1.0):
+    c = Gdk.RGBA()
+    c.parse(text)
+    c.alpha *= alpha
+    return c
+
+
+def rubber_band(x, d, c=0.55):
+    return (1 - 1 / (c * x / d + 1)) * d
+
+
+def spring_at(response, damping, start, to, velocity, t):
+    """Position and velocity `t` seconds after leaving `start` at `velocity`."""
+    w, x0 = 2 * pi / response, start - to
+    if damping >= 1:
+        c, e = velocity + w * x0, exp(-w * t)
+        return to + (x0 + c * t) * e, (velocity - w * c * t) * e
+    wd, e = w * sqrt(1 - damping * damping), exp(-damping * w * t)
+    s = (velocity + damping * w * x0) / wd
+    x = to + e * (x0 * cos(wd * t) + s * sin(wd * t))
+    return x, e * (velocity * cos(wd * t) - (x0 * wd + damping * w * s) * sin(wd * t))
+
+
+class Slider(Gtk.Widget):
+    """A face on a short track, and the frame it belongs in."""
+
+    HEIGHT, KNOB, GAP = 68, 56, 6
+    # Let go this far along, it goes the rest of the way by itself.
+    ENOUGH = 0.5
+
+    def __init__(self, arrived):
+        super().__init__(focusable=True, hexpand=True, height_request=self.HEIGHT)
+        self.set_cursor(Gdk.Cursor.new_from_name("grab"))
+        self.arrived = arrived
+        self.label = self.create_pango_layout("")
+        self.label.set_alignment(Pango.Alignment.CENTER)
+        self.locked = False
+        self.x = self.speed = 0.0  # pixels from the left end, pixels per second
+        self.spring = None  # start, target, speed at the start, time it started
+        self.began = 0  # when this slide started
+        self.colour = "#ffffff"
+        self.frame_alpha = 1.0
+        self.pulse = None
+        self.say("Slide to scan your face")
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self.grab)
+        drag.connect("drag-update", self.move)
+        drag.connect("drag-end", self.let_go)
+        self.add_controller(drag)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.key)
+        self.add_controller(keys)
+        self.add_tick_callback(self.tick)
+
+    @property
+    def travel(self):
+        return max(1, self.get_width() - self.KNOB - 2 * self.GAP)
+
+    def say(self, text):
+        self.label.set_markup(f'<span size="11520" weight="600">{GLib.markup_escape_text(text)}</span>')
+        self.queue_draw()
+
+    # Following the finger --------------------------------------------------
+
+    def grab(self, gesture, x, _):
+        on_knob = self.GAP + self.x - 8 <= x <= self.GAP + self.x + self.KNOB + 8
+        if self.locked or not on_knob:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self.spring, self.held, self.began = None, self.x, GLib.get_monotonic_time()
+        self.trail = [(self.began, self.x)]
+        self.set_cursor(Gdk.Cursor.new_from_name("grabbing"))
+
+    def move(self, _, dx, __):
+        if self.locked:
+            return
+        raw, end = self.held + dx, self.travel
+        self.x = -rubber_band(-raw, end) if raw < 0 else min(raw, end)
+        now = GLib.get_monotonic_time()
+        self.trail = [p for p in self.trail if now - p[0] < 100_000] + [(now, self.x)]
+        self.queue_draw()
+        if raw >= end:
+            self.finish()
+
+    def let_go(self, *_):
+        self.set_cursor(Gdk.Cursor.new_from_name("grab"))
+        if self.locked:
+            return
+        (t0, x0), (t1, x1) = self.trail[0], self.trail[-1]
+        # A finger that rested before letting go has no speed.
+        rested = GLib.get_monotonic_time() - t1 > 100_000
+        self.speed = 0.0 if rested or t1 == t0 else (x1 - x0) / (t1 - t0) * 1e6
+        if self.x >= self.travel * self.ENOUGH:
+            self.finish()
+        else:
+            self.go(0)
+
+    def key(self, _, key, __, ___):
+        step = {Gdk.KEY_Right: 0.25, Gdk.KEY_Left: -0.25}.get(key)
+        if step is None or self.locked:
+            return False
+        target = (self.spring[1] if self.spring else self.x) + step * self.travel
+        if target <= self.travel * 0.26 and step > 0:
+            self.began = GLib.get_monotonic_time()
+        if target >= self.travel * 0.99:
+            self.finish()
+        else:
+            self.go(max(0, target))
+        return True
+
+    def finish(self):
+        self.locked = True
+        self.go(self.travel)
+        self.arrived((GLib.get_monotonic_time() - self.began) // 1000)
+
+    def reset(self):
+        self.locked = False
+        self.pulse = None
+        self.frame_alpha, self.colour = 1.0, "#ffffff"
+        self.go(0)
+
+    # On its own ------------------------------------------------------------
+
+    def go(self, target):
+        self.spring = (self.x, target, self.speed, GLib.get_monotonic_time())
+
+    def tick(self, _, __):
+        now = GLib.get_monotonic_time()
+        if self.spring:
+            start, target, speed, since = self.spring
+            self.x, self.speed = spring_at(0.4, 0.85, start, target, speed, (now - since) / 1e6)
+            if abs(self.x - target) < 0.1 and abs(self.speed) < 2:
+                self.x, self.speed, self.spring = target, 0.0, None
+            self.queue_draw()
+        if self.pulse:
+            self.frame_alpha = 0.55 + 0.45 * cos((now - self.pulse) / 1e6 * 2 * pi / 1.1)
+            self.queue_draw()
+        return GLib.SOURCE_CONTINUE
+
+    def look(self):
+        self.pulse = GLib.get_monotonic_time()
+        self.set_cursor(None)
+
+    def done(self):
+        self.pulse, self.frame_alpha, self.colour = None, 1.0, "#57e389"
+        self.queue_draw()
+
+    # Drawing ---------------------------------------------------------------
+
+    def draw_path(self, s, path, x, y, size, width, colour_):
+        s.save()
+        s.translate(Graphene.Point().init(x, y))
+        s.scale(size / 128, size / 128)
+        stroke = Gsk.Stroke.new(width)
+        stroke.set_line_cap(Gsk.LineCap.ROUND)
+        s.append_stroke(Gsk.Path.parse(path), stroke, colour_)
+        s.restore()
+
+    def box(self, s, x, y, w, h, radius, colour_):
+        r = Gsk.RoundedRect()
+        r.init_from_rect(Graphene.Rect().init(x, y, w, h), radius)
+        s.push_rounded_clip(r)
+        s.append_color(colour_, Graphene.Rect().init(x, y, w, h))
+        s.pop()
+
+    def do_snapshot(self, s):
+        w, h, k, g = self.get_width(), self.get_height(), self.KNOB, self.GAP
+        self.box(s, 0, 0, w, h, 20, colour("#2a2438"))
+        if self.has_visible_focus():
+            self.box(s, 0, 0, w, h, 20, colour("#ffffff", 0.08))
+        along = self.x / self.travel
+
+        # The label sits between the two ends, or beside the face once that has arrived.
+        resting = self.locked
+        left, right = (g, w - k - 2 * g) if resting else (k + 2 * g, w - k - 2 * g)
+        self.label.set_width(int((right - left) * Pango.SCALE))
+        fade = 1 if resting else max(0, 1 - along * 2.2)
+        s.save()
+        s.translate(Graphene.Point().init(left, (h - self.label.get_pixel_size()[1]) / 2))
+        s.append_layout(self.label, colour("#f4f2f7", fade))
+        s.restore()
+
+        # The frame is light on the track and dark on the face, so together they become Sapa's sign.
+        x, y, end = g + self.x, (h - k) / 2, w - g - k
+        self.draw_path(s, FRAME, end - 6, y - 6, k + 12, 6, colour("#ffffff", 0.55))
+        self.box(s, x, y, k, k, 16, colour(self.colour))
+        knob = Gsk.RoundedRect()
+        knob.init_from_rect(Graphene.Rect().init(x, y, k, k), 16)
+        s.push_rounded_clip(knob)
+        self.draw_path(s, FRAME, end - 6, y - 6, k + 12, 7, colour("#241f31", self.frame_alpha))
+        s.pop()
+        self.draw_path(s, FACE, x - 6, y - 6, k + 12, 8, colour("#241f31"))
+        for cx, c in ((50, "#241f31"), (78, "#ed333b")):
+            size = 13 * (k + 12) / 128
+            at = (k + 12) / 128
+            self.box(s, x - 6 + cx * at - size / 2, y - 6 + 54 * at - size / 2, size, size, size / 2, colour(c))
+
+
+def text(content, *classes, **more):
+    label = Gtk.Label(label=content, wrap=True, xalign=0, wrap_mode=Pango.WrapMode.WORD_CHAR, **more)
+    for c in classes:
+        label.add_css_class(c)
+    return label
+
+
+class Window(Gtk.Window):
+    WIDTH = 440
+
+    def __init__(self, card, line):
+        super().__init__(title="Sapa", resizable=False, default_width=self.WIDTH)
+        self.line = line
+        self.over = False
+        self.left = card["seconds"]
+        # An empty title bar keeps the shadow and the round corners.
+        bar = Gtk.Box()
+        bar.add_css_class("bar")
+        self.set_titlebar(bar)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        box.set_size_request(self.WIDTH, -1)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, f"set_margin_{side}")(24)
+        box.set_margin_bottom(14)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        head.append(text(card["who"], "who"))
+        head.append(text("wants to do this as administrator", "soft"))
+        box.append(head)
+        if card.get("why"):
+            box.append(text(f"“{card['why']}”", "why"))
+
+        view = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, can_focus=False)
+        for side in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
+            getattr(view, f"set_{side}")(12)
+        view.get_buffer().set_text(card["what"] or "It does not say what for.")
+        scroller = Gtk.ScrolledWindow(
+            child=view,
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            propagate_natural_height=True,
+            max_content_height=190,
+            # A command that goes on below must not look finished.
+            overlay_scrolling=False,
+        )
+        scroller.add_css_class("command")
+        scroller.set_overflow(Gtk.Overflow.HIDDEN)
+        what = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        what.append(scroller)
+        if card.get("folder"):
+            what.append(text(f"in {card['folder']}", "soft", "small"))
+        box.append(what)
+
+        self.slider = Slider(self.agree)
+        box.append(self.slider)
+        self.decline = Gtk.Button(label="Decline", halign=Gtk.Align.CENTER)
+        self.decline.add_css_class("decline")
+        self.decline.connect("clicked", lambda *_: self.close())
+        box.append(self.decline)
+        # Without a title bar, the whole window is what it can be moved by.
+        self.set_child(Gtk.WindowHandle(child=box))
+        self.set_focus(self.slider)
+        self.connect("close-request", self.closing)
+        self.connect("map", lambda *_: self.send("ready"))
+        GLib.timeout_add_seconds(1, self.second)
+
+    def send(self, message):
+        try:
+            self.line.sendall(message.encode() + b"\n")
+        except OSError:
+            loop.quit()
+
+    def agree(self, milliseconds):
+        self.slider.say("One moment")
+        self.send(f"yes {milliseconds}")
+
+    def closing(self, *_):
+        if not self.over:
+            self.send("no")
+        loop.quit()
+        return False
+
+    def second(self):
+        self.left -= 1
+        if 0 <= self.left <= 15 and not self.slider.locked:
+            self.decline.set_label(f"Decline ({self.left})")
+        return GLib.SOURCE_CONTINUE
+
+    def hear(self, message):
+        state = message["state"]
+        self.slider.say(message["text"])
+        if state == "look":
+            self.slider.look()
+        elif state == "again":
+            self.left = max(self.left, 20)
+            self.slider.reset()
+        elif state == "done":
+            self.over = True
+            self.decline.set_opacity(0)
+            self.slider.done()
+            GLib.timeout_add(700, loop.quit)
+
+
+def listen(line, window):
+    unread = b""
+
+    def readable(*_):
+        nonlocal unread
+        try:
+            new = line.recv(4096)
+        except OSError:
+            new = b""
+        if not new:
+            # The service is done. After a yes, leave that on the screen for a moment.
+            if not window.over:
+                loop.quit()
+            return GLib.SOURCE_REMOVE
+        *lines, unread = (unread + new).split(b"\n")
+        for one in lines:
+            window.hear(json.loads(one))
+        return GLib.SOURCE_CONTINUE
+
+    GLib.io_add_watch(line.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, readable)
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("dev.azvya.Sapa")
+    Gtk.init()
+    css = Gtk.CssProvider()
+    css.load_from_data(CSS, -1)
+    display = Gdk.Display.get_default()
+    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    loop = GLib.MainLoop()
+    service = socket.socket(fileno=os.dup(0))
+    window = Window(json.loads(os.environ["SAPA_CARD"]), service)
+    listen(service, window)
+    window.present()
+    loop.run()
